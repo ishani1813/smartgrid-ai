@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: smartgrid-frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: smartgrid-frontend
+  template:
+    metadata:
+      labels:
+        app: smartgrid-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: <ECR_REPO_URI>/smartgrid-frontend:latest
+          ports:
+            - containerPort: 80
+          env:
+            - name: VITE_API_BASE_URL
+              value: "https://api.smartgrid.example.com"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "300m"
+              memory: "256Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: smartgrid-frontend
+spec:
+  selector:
+    app: smartgrid-frontend
+  ports:
+    - port: 80
+      targetPort: 80
+  type: ClusterIP

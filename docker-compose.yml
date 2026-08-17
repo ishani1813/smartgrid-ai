@@ -1,0 +1,87 @@
+services:
+  # ---------- Streaming layer ----------
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.0
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+
+  # ---------- Storage layer ----------
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: smartgrid
+      POSTGRES_PASSWORD: smartgrid
+      POSTGRES_DB: smartgrid
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+
+  # ---------- Kafka producer: simulated smart meters ----------
+  meter-simulator:
+    build:
+      context: ./kafka/producers
+    depends_on:
+      - kafka
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      NUM_METERS: 25
+      EMIT_INTERVAL_SECONDS: 1
+
+  # ---------- Kafka consumer: writes readings to Postgres + flags anomalies ----------
+  db-writer:
+    build:
+      context: ./kafka/consumers
+    depends_on:
+      - kafka
+      - postgres
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      DATABASE_URL: postgresql://smartgrid:smartgrid@postgres:5432/smartgrid
+
+  # ---------- Backend API: forecasts, alerts, LLM copilot ----------
+  backend:
+    build:
+      context: ./backend
+    depends_on:
+      - postgres
+      - kafka
+    ports:
+      - "8010:8000"
+    environment:
+      DATABASE_URL: postgresql://smartgrid:smartgrid@postgres:5432/smartgrid
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    volumes:
+      - ./ml/forecasting/artifacts:/app/model_artifacts
+
+  # ---------- Frontend dashboard ----------
+  frontend:
+    build:
+      context: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_BASE_URL: http://localhost:8010
+
+volumes:
+  pgdata:

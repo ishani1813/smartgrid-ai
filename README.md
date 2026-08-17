@@ -1,0 +1,149 @@
+# SmartGrid AI — Real-Time Energy Demand & Grid Optimization Platform
+
+An end-to-end platform that ingests simulated smart-meter telemetry in real
+time, detects abnormal usage as it happens, forecasts electricity demand
+24 hours ahead with an LSTM, and lets an LLM-powered analyst copilot answer
+questions grounded in the live grid state.
+
+This repo is a **working vertical slice** of the full architecture below —
+every box in the diagram either runs locally via Docker Compose or has a
+documented, concrete path to its AWS production equivalent
+(`infrastructure/aws/README.md`).
+
+```
+SMART METERS (simulated)
+        │
+        ▼
+   APACHE KAFKA  ──────────────► AWS S3 data lake (prod; see infra docs)
+        │                               │
+        ▼                               ▼
+  Stream consumer                   AIRFLOW (daily DAG)
+  (online z-score alerts)          clean → score anomalies → retrain
+        │                               │
+        ▼                               ▼
+   PostgreSQL  ◄─────────────── TensorFlow LSTM forecaster
+        │                               │
+        └───────────────┬───────────────┘
+                         ▼
+                  FastAPI backend
+             /readings /forecast /alerts
+                         │
+              ┌──────────┼──────────┐
+              ▼          ▼          ▼
+        React dashboard  Power BI   LLM Copilot (Claude)
+```
+
+## What's real vs. what's a documented design
+
+| Layer | Status |
+|---|---|
+| Kafka producer/consumer, Postgres, FastAPI, React dashboard | **Runs locally**, `docker compose up` |
+| TensorFlow LSTM forecaster | **Actually trained** — a working model is checked in at `ml/forecasting/artifacts/forecaster_central.keras`, produced by running `ml/forecasting/train.py` |
+| IsolationForest batch anomaly detector | **Implemented + unit tested**, run manually or via the Airflow DAG |
+| LLM copilot | **Fully wired**, needs your own `ANTHROPIC_API_KEY` to actually call the model |
+| Airflow orchestration | DAG is written and correct (`airflow/dags/`); not included as a service in `docker-compose.yml` since a full Airflow stack is heavy for local dev — see `airflow/README.md` to run it |
+| AWS (MSK, RDS, EKS, MWAA, S3) | **Design doc**, not deployed — `infrastructure/aws/README.md` |
+| Power BI | **Spec**, not a `.pbix` file (binary + credentials don't belong in a repo) — `powerbi/dashboards/README.md` |
+| Kubernetes manifests | Written and ready to `kubectl apply` against a real cluster, not applied here |
+
+Being upfront about this split is deliberate — it's the honest story for a
+portfolio project: a real, running core, with the rest of the stack
+designed to the same standard rather than faked.
+
+## Quick start (local)
+
+Requires Docker and Docker Compose.
+
+```bash
+cp .env.example .env
+# optionally set ANTHROPIC_API_KEY in .env to enable the copilot
+
+docker compose up --build
+```
+
+- Dashboard: http://localhost:5173
+- API docs (Swagger): http://localhost:8000/docs
+- Postgres: `localhost:5432` (`smartgrid` / `smartgrid`)
+
+What happens on startup:
+1. Kafka + Zookeeper come up.
+2. `meter-simulator` starts streaming 25 synthetic meters into the
+   `smart-meter-readings` topic.
+3. `db-writer` consumes the stream, persists readings to Postgres, and
+   flags obvious spikes in real time via a rolling z-score.
+4. `backend` serves the API, loading the pre-trained forecasting model from
+   `ml/forecasting/artifacts/` (mounted as a volume).
+5. `frontend` polls the API every 5s and renders the control-room dashboard.
+
+Give it a minute or two after startup for enough readings to accumulate
+before the live chart looks interesting.
+
+## Retraining the forecasting model
+
+```bash
+cd ml/forecasting
+pip install -r requirements.txt   # numpy, pandas, tensorflow-cpu
+python train.py --region central --epochs 15
+```
+
+This regenerates `forecaster_central.keras` from a synthetic 90-day hourly
+history with realistic daily/weekly seasonality. In production, Airflow
+runs this same script nightly against real aggregated consumption instead
+of the synthetic generator (see the DAG in `airflow/dags/`).
+
+## Running the tests
+
+```bash
+pip install -r tests/requirements.txt -r ml/anomaly_detection/requirements.txt
+cd backend && pip install -r requirements.txt && cd ..
+pytest tests/ -v
+```
+
+Covers the IsolationForest anomaly detector (catches injected outliers,
+degrades gracefully on tiny regions) and the forecaster's fallback path
+(naive seasonal forecast when no trained model is present, so the API never
+500s even before the first training run).
+
+## Project structure
+
+```
+smartgrid-ai/
+├── kafka/
+│   ├── producers/          # smart meter simulator -> Kafka
+│   └── consumers/          # Kafka -> Postgres + inline anomaly flagging
+├── backend/                # FastAPI: readings, forecast, alerts, copilot
+│   └── app/
+│       ├── routers/
+│       └── ml/             # forecaster loader (trained LSTM + fallback)
+├── ml/
+│   ├── forecasting/        # LSTM training script + saved model artifacts
+│   └── anomaly_detection/  # IsolationForest batch scorer
+├── airflow/dags/           # daily retrain/clean/score pipeline
+├── llm/prompts/            # copilot system prompt
+├── frontend/                # React + Vite control-room dashboard
+├── infrastructure/
+│   ├── docker/postgres/    # schema (init.sql)
+│   ├── kubernetes/         # Deployment/Service/HPA/Ingress manifests
+│   └── aws/                # production architecture design doc
+├── powerbi/dashboards/     # BI report spec (data sources, refresh cadence)
+├── tests/
+└── docker-compose.yml
+```
+
+## Design notes worth calling out in an interview
+
+- **Two-tier anomaly detection**: a cheap single-feature rolling z-score
+  runs inline on the Kafka stream for sub-second alerting
+  (`kafka/consumers/db_writer.py`), while a heavier, multivariate
+  IsolationForest (`ml/anomaly_detection/detector.py`) runs in the Airflow
+  batch pass to catch subtler anomalies the online check would miss. This
+  is a standard streaming-vs-batch tradeoff, not an oversight.
+- **Graceful degradation**: the forecast endpoint never fails — if no
+  trained model is present it falls back to a seasonal-naive forecast
+  (`backend/app/ml/forecaster.py`), so the API and dashboard stay usable
+  through a fresh deploy or before the first training run completes.
+- **LLM copilot is grounded, not generative-only**: every chat request
+  pulls live region totals, active alerts, and the current forecast from
+  Postgres and injects them into the prompt, with an explicit system-prompt
+  instruction not to state numbers absent from that snapshot
+  (`llm/prompts/copilot_system_prompt.txt`).

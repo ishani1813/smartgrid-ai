@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Node
+node_modules/
+dist/
+.vite/
+
+# ML artifacts (large binaries -- regenerate via ml/forecasting/train.py)
+ml/forecasting/artifacts/*.keras
+ml/forecasting/artifacts/*.meta.json
+
+# Env / secrets
+.env
+*.env.local
+
+# OS
+.DS_Store
+
+# Airflow local run
+airflow/logs/
+airflow/airflow.db
