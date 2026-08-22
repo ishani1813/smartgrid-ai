@@ -56,7 +56,7 @@ Requires Docker and Docker Compose.
 
 ```bash
 cp .env.example .env
-# optionally set ANTHROPIC_API_KEY in .env to enable the copilot
+# optionally set ANTHROPIC_API_KEY in .env to enable the gemini
 
 docker compose up --build
 ```
