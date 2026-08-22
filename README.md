@@ -56,7 +56,7 @@ Requires Docker and Docker Compose.
 
 ```bash
 cp .env.example .env
-# optionally set ANTHROPIC_API_KEY in .env to enable the gemini
+# Optionally set ANTHROPIC_API_KEY in .env to enable the copilot
 
 docker compose up --build
 ```
@@ -66,7 +66,7 @@ docker compose up --build
 - Postgres: `localhost:5432` (`smartgrid` / `smartgrid`)
 
 What happens on startup:
-1. Kafka + Zookeeper come up.
+1. Kafka + ZooKeeper come up.
 2. `meter-simulator` starts streaming 25 synthetic meters into the
    `smart-meter-readings` topic.
 3. `db-writer` consumes the stream, persists readings to Postgres, and
@@ -135,11 +135,11 @@ smartgrid-ai/
 - **Two-tier anomaly detection**: a cheap single-feature rolling z-score
   runs inline on the Kafka stream for sub-second alerting
   (`kafka/consumers/db_writer.py`), while a heavier, multivariate
-  IsolationForest (`ml/anomaly_detection/detector.py`) runs in the Airflow
+  IsolationForest (`ml/anomaly_detection/detector.py`) runs in Airflow
   batch pass to catch subtler anomalies the online check would miss. This
   is a standard streaming-vs-batch tradeoff, not an oversight.
 - **Graceful degradation**: the forecast endpoint never fails — if no
-  trained model is present it falls back to a seasonal-naive forecast
+  trained model is present, it falls back to a seasonal-naive forecast
   (`backend/app/ml/forecaster.py`), so the API and dashboard stay usable
   through a fresh deploy or before the first training run completes.
 - **LLM copilot is grounded, not generative-only**: every chat request
