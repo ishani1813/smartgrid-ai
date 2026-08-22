@@ -30,7 +30,7 @@ SMART METERS (simulated)
                          │
               ┌──────────┼──────────┐
               ▼          ▼          ▼
-        React dashboard  Power BI   LLM Copilot (Claude)
+        React dashboard  Power BI   LLM Copilot (Gemini)
 ```
 
 ## What's real vs. what's a documented design
