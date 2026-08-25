@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: |
+          pip install -r tests/requirements.txt -r ml/anomaly_detection/requirements.txt
+          # pydantic/pydantic-settings only -- not the full backend/requirements.txt,
+          # since these tests exercise the forecaster's fallback path and never
+          # import tensorflow (see backend/app/ml/forecaster.py: tf is imported
+          # lazily, only when a trained model artifact actually exists).
+          pip install pydantic==2.7.4 pydantic-settings==2.3.3
+
+      - name: Run tests
+        run: pytest tests/ -v
