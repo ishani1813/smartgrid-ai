@@ -1,5 +1,8 @@
 # SmartGrid AI — Real-Time Energy Demand & Grid Optimization Platform
 
+[![CI](https://github.com/ishani1813/smartgrid-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/ishani1813/smartgrid-ai/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 An end-to-end platform that ingests simulated smart-meter telemetry in real
 time, detects abnormal usage as it happens, forecasts electricity demand
 24 hours ahead with an LSTM, and lets an LLM-powered analyst copilot answer
@@ -38,9 +41,9 @@ SMART METERS (simulated)
 | Layer | Status |
 |---|---|
 | Kafka producer/consumer, Postgres, FastAPI, React dashboard | **Runs locally**, `docker compose up` |
-| TensorFlow LSTM forecaster | **Actually trained** — a working model is checked in at `ml/forecasting/artifacts/forecaster_central.keras`, produced by running `ml/forecasting/train.py` |
-| IsolationForest batch anomaly detector | **Implemented + unit tested**, run manually or via the Airflow DAG |
-| LLM copilot | **Fully wired**, needs your own `ANTHROPIC_API_KEY` to actually call the model |
+| TensorFlow LSTM forecaster | **Actually trained** — not checked into git (`.keras` binaries are gitignored by design), regenerate it with `ml/forecasting/train.py`; see [Results](#results) below for real held-out numbers |
+| IsolationForest batch anomaly detector | **Implemented + unit tested**, run manually or via the Airflow DAG — see [Results](#results) |
+| LLM copilot | **Fully wired**, needs your own `GEMINI_API_KEY` to actually call the model (free tier: https://aistudio.google.com/apikey) |
 | Airflow orchestration | DAG is written and correct (`airflow/dags/`); not included as a service in `docker-compose.yml` since a full Airflow stack is heavy for local dev — see `airflow/README.md` to run it |
 | AWS (MSK, RDS, EKS, MWAA, S3) | **Design doc**, not deployed — `infrastructure/aws/README.md` |
 | Power BI | **Spec**, not a `.pbix` file (binary + credentials don't belong in a repo) — `powerbi/dashboards/README.md` |
@@ -56,14 +59,19 @@ Requires Docker and Docker Compose.
 
 ```bash
 cp .env.example .env
-# Optionally set ANTHROPIC_API_KEY in .env to enable the copilot
+# Optionally set GEMINI_API_KEY in .env to enable the copilot
+
+# Train the forecaster first -- forecaster_central.keras is gitignored
+# (binaries don't belong in git), so without this step the API falls
+# back to a naive seasonal forecast instead of the trained LSTM.
+cd ml/forecasting && pip install -r requirements.txt && python train.py --region central --epochs 15 && cd ../..
 
 docker compose up --build
 ```
 
 - Dashboard: http://localhost:5173
-- API docs (Swagger): http://localhost:8000/docs
-- Postgres: `localhost:5432` (`smartgrid` / `smartgrid`)
+- API docs (Swagger): http://localhost:8010/docs
+- Postgres: `localhost:5433` (`smartgrid` / `smartgrid`)
 
 What happens on startup:
 1. Kafka + ZooKeeper come up.
@@ -71,8 +79,10 @@ What happens on startup:
    `smart-meter-readings` topic.
 3. `db-writer` consumes the stream, persists readings to Postgres, and
    flags obvious spikes in real time via a rolling z-score.
-4. `backend` serves the API, loading the pre-trained forecasting model from
-   `ml/forecasting/artifacts/` (mounted as a volume).
+4. `backend` serves the API. If you ran the training step above, it loads
+   the trained forecasting model from `ml/forecasting/artifacts/` (mounted
+   as a volume); otherwise it transparently falls back to a naive seasonal
+   forecast so the API never 500s.
 5. `frontend` polls the API every 5s and renders the control-room dashboard.
 
 Give it a minute or two after startup for enough readings to accumulate
@@ -91,6 +101,12 @@ history with realistic daily/weekly seasonality. In production, Airflow
 runs this same script nightly against real aggregated consumption instead
 of the synthetic generator (see the DAG in `airflow/dags/`).
 
+Then check how well it actually did:
+
+```bash
+python eval_forecast.py --region central
+```
+
 ## Running the tests
 
 ```bash
@@ -104,6 +120,43 @@ degrades gracefully on tiny regions) and the forecaster's fallback path
 (naive seasonal forecast when no trained model is present, so the API never
 500s even before the first training run).
 
+## Results
+
+Numbers below are measured, not estimated -- reproduce them yourself with
+`python ml/forecasting/eval_forecast.py` and
+`python ml/anomaly_detection/eval_anomaly.py`. All figures are on the
+synthetic benchmark data this repo ships with (see the "what's real" table
+above); they describe model behavior, not a production deployment.
+
+**LSTM forecaster** (`ml/forecasting/train.py`, 15 epochs, 168h lookback ->
+24h horizon, 1,673 train / 296 held-out validation windows over a 90-day
+synthetic series):
+
+| Model | MAE | MAPE | RMSE |
+|---|---|---|---|
+| LSTM (trained) | 8.22 MW | 8.96% | 10.53 MW |
+| Naive seasonal baseline | 53.00 MW | 63.18% | 65.17 MW |
+
+**84.5% lower MAE than the naive seasonal fallback** on held-out windows.
+
+**Anomaly detector** (`ml/anomaly_detection/detector.py`, IsolationForest,
+`contamination=0.01`), evaluated against a synthetic anomaly rate matched
+to that contamination setting:
+
+| Metric | Value |
+|---|---|
+| Precision | 0.91 |
+| Recall | 0.95 |
+| F1 | 0.93 |
+
+Recall drops sharply if the true anomaly rate exceeds the configured
+`contamination` -- e.g. at a 3% injected rate against the same 1% setting,
+recall falls to ~0.35 because the model is capped at flagging its top 1%
+as anomalies regardless of how many true anomalies exist. Worth tuning
+`contamination` to your actual expected anomaly rate rather than leaving
+the default, and worth mentioning in an interview as a known limitation
+you understand rather than one you missed.
+
 ## Project structure
 
 ```
@@ -116,8 +169,8 @@ smartgrid-ai/
 │       ├── routers/
 │       └── ml/             # forecaster loader (trained LSTM + fallback)
 ├── ml/
-│   ├── forecasting/        # LSTM training script + saved model artifacts
-│   └── anomaly_detection/  # IsolationForest batch scorer
+│   ├── forecasting/        # LSTM training + eval_forecast.py (accuracy vs. naive)
+│   └── anomaly_detection/  # IsolationForest scorer + eval_anomaly.py (precision/recall)
 ├── airflow/dags/           # daily retrain/clean/score pipeline
 ├── llm/prompts/            # copilot system prompt
 ├── frontend/                # React + Vite control-room dashboard
