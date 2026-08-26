@@ -8,6 +8,8 @@ time, detects abnormal usage as it happens, forecasts electricity demand
 24 hours ahead with an LSTM, and lets an LLM-powered analyst copilot answer
 questions grounded in the live grid state.
 
+![Dashboard demo](docs/screenshots/demo.gif)
+
 This repo is a **working vertical slice** of the full architecture below —
 every box in the diagram either runs locally via Docker Compose or has a
 documented, concrete path to its AWS production equivalent
@@ -52,6 +54,24 @@ SMART METERS (simulated)
 Being upfront about this split is deliberate — it's the honest story for a
 portfolio project: a real, running core, with the rest of the stack
 designed to the same standard rather than faked.
+
+## Live demo
+
+[Deploy your own copy on Render](https://render.com/deploy?repo=https://github.com/ishani1813/smartgrid-ai)
+using `render.yaml` (free tier, no credit card).
+
+**One thing the hosted demo fakes, on purpose:** the real pipeline
+(`kafka/producers/meter_simulator.py` -> Kafka -> `kafka/consumers/db_writer.py`)
+needs Kafka and Zookeeper running continuously, which no free host
+supports (they sleep idle services; a sleeping consumer stalls the
+stream). The hosted demo instead runs `backend/app/demo_seed.py` -- the
+exact same load-curve simulation and rolling z-score alerting math as the
+real pipeline, as a background thread that writes straight to Postgres
+instead of through Kafka. Set `DEMO_MODE=true` to enable it; local
+`docker compose up` doesn't set this, so local dev still exercises the
+real Kafka path. Everything downstream of the data layer -- the LSTM
+forecaster, the IsolationForest detector, every FastAPI route, the
+copilot -- is identical code in both places.
 
 ## Quick start (local)
 
