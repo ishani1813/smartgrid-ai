@@ -84,7 +84,10 @@ cp .env.example .env
 # Train the forecaster first -- forecaster_central.keras is gitignored
 # (binaries don't belong in git), so without this step the API falls
 # back to a naive seasonal forecast instead of the trained LSTM.
-cd ml/forecasting && pip install -r requirements.txt && python train.py --region central --epochs 15 && cd ../..
+# Runs in a throwaway container so it works regardless of your host
+# Python version -- TensorFlow doesn't support the newest CPython yet.
+docker run --rm -v "$(pwd)/ml/forecasting:/app" -w /app python:3.11-slim \
+  bash -c "pip install -r requirements.txt && python train.py --region central --epochs 15"
 
 docker compose up --build
 ```
@@ -115,6 +118,20 @@ cd ml/forecasting
 pip install -r requirements.txt   # numpy, pandas, tensorflow-cpu
 python train.py --region central --epochs 15
 ```
+
+> **Python version note:** TensorFlow doesn't ship wheels for the newest
+> CPython yet (as of this writing, 3.13 is the latest it officially
+> supports) — `pip install -r requirements.txt` will fail with "no
+> matching distribution" on Python 3.14+. Rather than juggling a second
+> Python install on your host, run this same step inside a throwaway
+> container instead (from the repo root, not `ml/forecasting/`):
+> ```bash
+> docker run --rm -v "$(pwd)/ml/forecasting:/app" -w /app python:3.11-slim \
+>   bash -c "pip install -r requirements.txt && python train.py --region central --epochs 15"
+> ```
+> The bind mount means `artifacts/forecaster_central.keras` lands on your
+> host filesystem exactly like a normal local run — `docker-compose.yml`
+> already expects it there. Same fix applies to `eval_forecast.py`.
 
 This regenerates `forecaster_central.keras` from a synthetic 90-day hourly
 history with realistic daily/weekly seasonality. In production, Airflow
