@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
     model_artifacts_dir: str = os.getenv("MODEL_ARTIFACTS_DIR", "/app/model_artifacts")
     default_region: str = "central"
+    demo_mode: bool = os.getenv("DEMO_MODE", "false").lower() == "true"
 
 
 settings = Settings()
