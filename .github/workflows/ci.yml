@@ -9,6 +9,20 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: smartgrid
+          POSTGRES_PASSWORD: smartgrid
+          POSTGRES_DB: smartgrid
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
 
@@ -16,14 +30,25 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Apply database schema
+        run: psql "postgresql://smartgrid:smartgrid@localhost:5432/smartgrid" -f infrastructure/docker/postgres/init.sql
+        env:
+          PGPASSWORD: smartgrid
+
       - name: Install test dependencies
         run: |
           pip install -r tests/requirements.txt -r ml/anomaly_detection/requirements.txt
-          # pydantic/pydantic-settings only -- not the full backend/requirements.txt,
-          # since these tests exercise the forecaster's fallback path and never
-          # import tensorflow (see backend/app/ml/forecaster.py: tf is imported
-          # lazily, only when a trained model artifact actually exists).
-          pip install pydantic==2.7.4 pydantic-settings==2.3.3
+          # pydantic/pydantic-settings + fastapi/psycopg2/httpx only -- not the
+          # full backend/requirements.txt, since these tests never import
+          # tensorflow (see backend/app/ml/forecaster.py: tf is imported
+          # lazily, only when a trained model artifact actually exists) or
+          # google-generativeai (copilot tests exercise the no-key 503 path).
+          pip install pydantic==2.7.4 pydantic-settings==2.3.3 \
+                      fastapi==0.111.0 uvicorn==0.30.1 psycopg2-binary==2.9.9 \
+                      httpx==0.27.2 python-multipart
 
       - name: Run tests
+        env:
+          DATABASE_URL: postgresql://smartgrid:smartgrid@localhost:5432/smartgrid
+          PYTHONPATH: backend
         run: pytest tests/ -v
