@@ -17,7 +17,7 @@ questions grounded in the live grid state.
 </tr>
 </table>
 
-The second copilot exchange above is worth pointing out: asked "which region is the closest peak?", it declines to guess rather than hallucinate an answer, explaining exactly what data it does and doesn't have. That's the anti-hallucination grounding actually working, not just claimed.
+The second Copilot exchange above is worth pointing out: asked "which region is the closest peak?", it declines to guess rather than hallucinate an answer, explaining exactly what data it does and doesn't have. That's the anti-hallucination grounding actually working, not just claimed.
 
 This repo is a **working vertical slice** of the full architecture below —
 every box in the diagram either runs locally via Docker Compose or has a
