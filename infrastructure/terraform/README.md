@@ -65,14 +65,38 @@ Before using it, configure GitHub repository settings:
 - Optionally add the Actions variable `AWS_REGION`; it defaults to
   `ap-south-1`.
 - Configure the IAM role trust policy for the GitHub OIDC provider
-  `token.actions.githubusercontent.com`, audience
-  `sts.amazonaws.com`, and this repository's subject. For release tags, use
-  a narrowly scoped subject such as
-  `repo:ishani1813/smartgrid-ai:ref:refs/tags/v*`. The AWS account must
-  have the GitHub OIDC identity provider registered.
-- Grant the role only the ECR authentication and image upload actions
-  required for the four repositories. Do not store long-lived AWS access
-  keys in GitHub secrets.
+  `token.actions.githubusercontent.com` and audience
+  `sts.amazonaws.com`. The AWS account must have that OIDC identity
+  provider registered. Use `StringLike` (not `StringEquals`) for the
+  wildcard release-tag subject:
+
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [{
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+        },
+        "StringLike": {
+          "token.actions.githubusercontent.com:sub": "repo:ishani1813/smartgrid-ai:ref:refs/tags/v*"
+        }
+      }
+    }]
+  }
+  ```
+- Attach a permissions policy scoped to the four repository ARNs. It needs
+  `ecr:GetAuthorizationToken` on `*`, plus
+  `ecr:BatchCheckLayerAvailability`, `ecr:InitiateLayerUpload`,
+  `ecr:UploadLayerPart`, `ecr:CompleteLayerUpload`, and
+  `ecr:PutImage` on those repository ARNs. Do not grant broad ECR
+  administration and do not store long-lived AWS access keys in GitHub
+  secrets.
 
 After the IAM role and repository settings are ready, create and push a
 version tag from the commit you intend to release:
