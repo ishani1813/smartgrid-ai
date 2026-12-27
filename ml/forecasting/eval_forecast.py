@@ -47,17 +47,18 @@ def main() -> None:
     data_min, data_max = meta["data_min"], meta["data_max"]
     span = data_max - data_min
 
-    # Rebuild the exact same synthetic series + split used at train time
-    # (fixed seed in generate_synthetic_history), so this is a genuine
-    # held-out evaluation, not re-scoring the training data.
+    # Rebuild the deterministic synthetic series used during training.
+    # The temporal cutoff is applied to raw values before window creation;
+    # validation targets are strictly later than the training period.
     df = generate_synthetic_history()
     values = df["load_mw"].values.astype("float32")
+    split = int(len(values) * 0.85)
     scaled = (values - data_min) / span
-
-    X, y = make_windows(scaled, LOOKBACK_HOURS, HORIZON_HOURS)
-    X = X.reshape((*X.shape, 1))
-    split = int(len(X) * 0.85)
-    X_val, y_val = X[split:], y[split:]
+    validation_series = scaled[split - LOOKBACK_HOURS:]
+    X_val, y_val = make_windows(
+        validation_series, LOOKBACK_HOURS, HORIZON_HOURS
+    )
+    X_val = X_val.reshape((*X_val.shape, 1))
 
     model = tf.keras.models.load_model(model_path)
     pred_scaled = model.predict(X_val, verbose=0)
