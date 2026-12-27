@@ -54,3 +54,39 @@ in `infrastructure/kubernetes/` describe the Kubernetes-level shape, and
 this document describes the AWS-level shape. Terraform modules for
 MSK/RDS/EKS/S3 are the natural next addition once the app is deployed
 manually once and the topology is confirmed.
+
+
+## S3 model artifact IAM permissions
+
+Use a dedicated bucket/prefix for model artifacts. The MWAA execution role
+needs the following object-write permission (scope it to the actual prefix):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": ["s3:PutObject"],
+    "Resource": "arn:aws:s3:::YOUR_BUCKET/smartgrid/model-artifacts/*"
+  }]
+}
+```
+
+The EKS backend workload role needs read-only object access:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": ["s3:GetObject"],
+    "Resource": "arn:aws:s3:::YOUR_BUCKET/smartgrid/model-artifacts/*"
+  }]
+}
+```
+
+If the bucket uses a customer-managed KMS key, grant the corresponding
+`kms:Encrypt` permission to the publisher and `kms:Decrypt` permission to
+the reader, scoped to that key. Configure the EKS role through IRSA or EKS
+Pod Identity and the MWAA role through the environment execution role. Never
+store long-lived AWS credentials in the repository.
