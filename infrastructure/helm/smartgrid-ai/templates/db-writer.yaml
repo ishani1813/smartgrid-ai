@@ -24,6 +24,15 @@ spec:
         - name: db-writer
           image: "{{ .Values.dbWriter.image.repository }}:{{ .Values.dbWriter.image.tag }}"
           imagePullPolicy: {{ .Values.dbWriter.image.pullPolicy }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
           envFrom:
             - secretRef:
                 name: {{ .Values.dbWriter.secretName }}
