@@ -1,0 +1,15 @@
+{{- if and .Values.modelArtifacts.enabled (not .Values.modelArtifacts.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "smartgrid-ai.fullname" . }}-model-artifacts
+  labels:
+    {{- include "smartgrid-ai.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - {{ .Values.modelArtifacts.accessMode }}
+  storageClassName: {{ .Values.modelArtifacts.storageClassName | quote }}
+  resources:
+    requests:
+      storage: {{ .Values.modelArtifacts.size }}
+{{- end }}
