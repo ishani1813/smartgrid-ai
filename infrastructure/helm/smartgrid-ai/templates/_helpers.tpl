@@ -28,7 +28,7 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
   {{- if or (empty .Values.backend.env.MODEL_ARTIFACTS_S3_BUCKET) (hasPrefix "REPLACE_WITH_" .Values.backend.env.MODEL_ARTIFACTS_S3_BUCKET) -}}
     {{- fail "production requires backend.env.MODEL_ARTIFACTS_S3_BUCKET" -}}
   {{- end -}}
-  {{- if or (empty (index .Values.serviceAccount.annotations "eks.amazonaws.com/role-arn")) (hasPrefix "REPLACE_WITH_" (index .Values.serviceAccount.annotations "eks.amazonaws.com/role-arn")) -}}
+  {{- if or (empty (index .Values.serviceAccount.annotations "eks.amazonaws.com/role-arn" | default "")) (hasPrefix "REPLACE_WITH_" (index .Values.serviceAccount.annotations "eks.amazonaws.com/role-arn")) -}}
     {{- fail "production requires serviceAccount.annotations.eks.amazonaws.com/role-arn" -}}
   {{- end -}}
   {{- if or (empty .Values.ingress.host) (hasPrefix "REPLACE_WITH_" .Values.ingress.host) -}}
