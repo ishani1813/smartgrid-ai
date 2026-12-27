@@ -1,5 +1,5 @@
 output "aws_region" {
-  value       = data.aws_region.current.region
+  value       = data.aws_region.current.name
   description = "AWS region hosting the platform."
 }
 
