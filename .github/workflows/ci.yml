@@ -118,6 +118,8 @@ jobs:
         run: |
           set -euo pipefail
 
+          mkdir -p "$RUNNER_TEMP/kubeconform-cache"
+
           manifests=(
             /tmp/smartgrid-dev.yaml
             /tmp/smartgrid-prod.yaml
