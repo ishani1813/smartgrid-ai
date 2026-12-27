@@ -57,7 +57,7 @@ For EKS, create an IAM role trusted by the cluster's OIDC provider and grant
 the backend role `s3:GetObject` on
 `arn:aws:s3:::BUCKET/PREFIX/*`. Create a Kubernetes ServiceAccount with the
 role annotation `eks.amazonaws.com/role-arn: arn:aws:iam::ACCOUNT:role/ROLE`,
-then set `serviceAccount.name` to that ServiceAccount in Helm values. Do not
+then set `serviceAccount.name` to that ServiceAccount in Helm values. Alternatively, let the chart create it with `serviceAccount.create=true` and set `serviceAccount.annotations.eks.amazonaws.com/role-arn` to the role ARN. Do not
 put AWS access keys in Kubernetes Secrets or Helm values. The MWAA execution
 role needs `s3:PutObject` on the same prefix so the training task can publish
 artifacts. Use the normal AWS credential provider chain.
