@@ -43,21 +43,38 @@ Do not put credentials in values files or command history. Create the
 Kubernetes Secret through AWS Secrets Manager + External Secrets Operator
 (or another approved secret manager) before installing the chart.
 
-## Model artifact storage limitation
+## S3 model artifact distribution
 
-The chart leaves `modelArtifacts.enabled=false` by default. The Airflow DAG
-currently writes model artifacts to `MODEL_ARTIFACTS_DIR` on the Airflow
-worker filesystem. A PVC mounted by the backend does not automatically make
-that directory shared with Amazon MWAA. Therefore, production model publishing
-is not end-to-end configured yet.
+Set `backend.env.MODEL_ARTIFACTS_S3_BUCKET` to enable S3-backed model
+synchronization. The optional prefix defaults to
+`smartgrid/model-artifacts`. Training uploads immutable versioned model and
+metadata objects, then updates `<prefix>/<region>/latest.json` last. Backend
+pods read that manifest and download the complete pair into
+`MODEL_ARTIFACTS_DIR`; without the bucket setting, the existing local/shared
+filesystem behavior remains unchanged.
 
-Before enabling model-backed serving across replicas, implement an explicit
-artifact distribution mechanism (for example, publish versioned model files
-to S3 and synchronize them into backend pods, or use a supported shared
-filesystem accessible to both training workers and serving pods). If using
-EFS, verify that the selected Airflow environment can mount and write to the
-same file system. Do not assume a task-local path or an EKS-only PVC is shared
-with MWAA.
+For EKS, create an IAM role trusted by the cluster's OIDC provider and grant
+the backend role `s3:GetObject` on
+`arn:aws:s3:::BUCKET/PREFIX/*`. Create a Kubernetes ServiceAccount with the
+role annotation `eks.amazonaws.com/role-arn: arn:aws:iam::ACCOUNT:role/ROLE`,
+then set `serviceAccount.name` to that ServiceAccount in Helm values. Do not
+put AWS access keys in Kubernetes Secrets or Helm values. The MWAA execution
+role needs `s3:PutObject` on the same prefix so the training task can publish
+artifacts. Use the normal AWS credential provider chain.
+
+Example:
+```bash
+helm upgrade --install smartgrid ./infrastructure/helm/smartgrid-ai \
+  -n smartgrid --create-namespace \
+  -f infrastructure/helm/smartgrid-ai/values-prod.yaml \
+  --set backend.env.MODEL_ARTIFACTS_S3_BUCKET=YOUR_BUCKET \
+  --set serviceAccount.name=smartgrid-backend
+```
+
+The EKS role annotation is configured on the ServiceAccount itself, not on
+the Deployment. The chart can reference an existing ServiceAccount; create
+and annotate it through your platform/IaC process. S3 access and actual
+AWS identity trust must be configured in the AWS account before deployment.
 
 ## Notes
 
