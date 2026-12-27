@@ -82,6 +82,10 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       CORS_ORIGINS: http://localhost:5173
+    networks:
+      default:
+        aliases:
+          - smartgrid-backend
     volumes:
       - ./ml/forecasting/artifacts:/app/model_artifacts
     restart: unless-stopped
