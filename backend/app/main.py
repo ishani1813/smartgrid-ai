@@ -4,6 +4,7 @@ import time
 import psycopg2
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.config import settings
 from app.database import get_connection
@@ -29,6 +30,12 @@ app.include_router(readings.router)
 app.include_router(forecast.router)
 app.include_router(alerts.router)
 app.include_router(copilot.router)
+
+# Prometheus metrics are exposed on the internal /metrics endpoint. Health
+# endpoints and the metrics endpoint itself are excluded to avoid noise.
+Instrumentator(excluded_handlers=[r"/metrics", r"/api/health.*"]).instrument(app).expose(
+    app, endpoint="/metrics", include_in_schema=False
+)
 
 
 @app.on_event("startup")
