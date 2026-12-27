@@ -1,0 +1,13 @@
+aws_region = "ap-south-1"
+name_prefix = "smartgrid-ai"
+environment = "dev"
+
+# Keep the EKS API private by default. If public access is required, enable it
+# and restrict this list to your current trusted public IP/CIDR.
+cluster_endpoint_public_access = false
+cluster_endpoint_public_access_cidrs = []
+
+node_instance_types = ["t3.large"]
+node_desired_size   = 2
+node_min_size       = 2
+node_max_size       = 4
