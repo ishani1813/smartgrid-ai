@@ -25,6 +25,49 @@ dependency stack. It assumes that a reachable PostgreSQL database and Kafka
 broker already exist in the target namespace/network. For a laptop workflow,
 use the repository's Docker Compose setup instead.
 
+## Publish and deploy a release
+
+The `.github/workflows/publish-ecr.yml` workflow publishes all four
+application images to the Terraform-created ECR repositories when a
+`v*` release tag is pushed. Configure the GitHub Actions OIDC role and
+`AWS_REGION` variable as described in
+`infrastructure/terraform/README.md`. After the workflow succeeds, use the
+full commit SHA shown for that tagged release as the immutable image tag.
+
+The Helm chart deploys the backend, frontend, and Kafka consumer. The
+Kafka producer image is built and published for independent use; it is not
+part of this chart's current workload set.
+
+Example release deployment (replace the placeholders with Terraform
+outputs and environment-specific values):
+
+```bash
+RELEASE_SHA=FULL_COMMIT_SHA
+AWS_ACCOUNT_ID=YOUR_ACCOUNT_ID
+AWS_REGION=ap-south-1
+ECR_BASE="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+
+helm upgrade --install smartgrid ./infrastructure/helm/smartgrid-ai \\
+  --namespace smartgrid --create-namespace \\
+  --values infrastructure/helm/smartgrid-ai/values-prod.yaml \\
+  --set backend.image.repository="$ECR_BASE/smartgrid-backend" \\
+  --set frontend.image.repository="$ECR_BASE/smartgrid-frontend" \\
+  --set dbWriter.image.repository="$ECR_BASE/smartgrid-kafka-consumer" \\
+  --set backend.image.tag="$RELEASE_SHA" \\
+  --set frontend.image.tag="$RELEASE_SHA" \\
+  --set dbWriter.image.tag="$RELEASE_SHA" \\
+  --set backend.env.MODEL_ARTIFACTS_S3_BUCKET=YOUR_MODEL_ARTIFACTS_BUCKET \\
+  --set ingress.host=app.example.com \\
+  --set ingress.certificateArn=YOUR_ACM_CERTIFICATE_ARN \\
+  --set-string serviceAccount.annotations.eks\\.amazonaws\\.com/role-arn=YOUR_BACKEND_IRSA_ROLE_ARN
+```
+
+The example assumes that EKS access, AWS Load Balancer Controller, DNS,
+ACM certificate, database and Kafka networking, and the Kubernetes Secret
+are already configured. Terraform outputs provide the ECR repository URLs,
+cluster name, S3 bucket, and backend IRSA role ARN. The private EKS API
+requires a deployment runner or operator with network access to the VPC.
+
 ## Install
 
 Development values:
