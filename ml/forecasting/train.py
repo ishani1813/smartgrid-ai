@@ -9,6 +9,7 @@ Usage:
 import argparse
 import json
 import os
+import uuid
 
 import numpy as np
 import pandas as pd
@@ -100,6 +101,34 @@ def publish_model_artifacts(model, metadata: dict, artifact_dir: str, region: st
         for path in (temporary_model_path, temporary_meta_path):
             if path and os.path.exists(path):
                 os.unlink(path)
+
+    # Optional S3 distribution: upload immutable versioned objects first, then
+    # update latest.json as the publication pointer. boto3 uses the default
+    # AWS credential provider chain (for example, the MWAA execution role).
+    bucket = os.environ.get("MODEL_ARTIFACTS_S3_BUCKET")
+    if bucket:
+        import boto3
+
+        prefix = os.environ.get("MODEL_ARTIFACTS_S3_PREFIX", "smartgrid/model-artifacts").strip("/")
+        version = uuid.uuid4().hex
+        model_key = f"{prefix}/{region}/{version}/forecaster_{region}.keras"
+        metadata_key = f"{prefix}/{region}/{version}/forecaster_{region}.meta.json"
+        s3 = boto3.client("s3")
+        s3.upload_file(model_path, bucket, model_key)
+        s3.upload_file(meta_path, bucket, metadata_key)
+        manifest = {
+            "region": region,
+            "version": version,
+            "model_key": model_key,
+            "metadata_key": metadata_key,
+        }
+        s3.put_object(
+            Bucket=bucket,
+            Key=f"{prefix}/{region}/latest.json",
+            Body=json.dumps(manifest).encode("utf-8"),
+            ContentType="application/json",
+        )
+        print(f"[train] published S3 model version {version} for region={region}")
 
     return model_path, meta_path
 
