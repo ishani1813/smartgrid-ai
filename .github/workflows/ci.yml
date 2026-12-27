@@ -109,7 +109,7 @@ jobs:
             --set frontend.image.tag=ci-1234567 \
             --set dbWriter.image.tag=ci-1234567 \
             --set backend.env.MODEL_ARTIFACTS_S3_BUCKET=ci-model-artifacts \
-            --set-string 'serviceAccount.annotations.eks\\.amazonaws\\.com/role-arn=arn:aws:iam::123456789012:role/ci-backend' \
+            --set-json 'serviceAccount.annotations={"eks.amazonaws.com/role-arn":"arn:aws:iam::123456789012:role/ci-backend"}' \
             --set ingress.host=smartgrid.example.test \
             --set ingress.certificateArn=arn:aws:acm:ap-south-1:123456789012:certificate/00000000-0000-0000-0000-000000000000 \
             > "$RUNNER_TEMP/smartgrid-prod.yaml"
