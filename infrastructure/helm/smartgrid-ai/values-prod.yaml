@@ -1,3 +1,9 @@
+serviceAccount:
+  create: true
+  name: smartgrid-backend
+  annotations:
+    eks.amazonaws.com/role-arn: "REPLACE_WITH_BACKEND_IRSA_ROLE_ARN"
+
 backend:
   replicaCount: 3
   image:
@@ -28,10 +34,10 @@ dbWriter:
 
 ingress:
   enabled: true
-  host: app.smartgrid.example.com
+  host: "REPLACE_WITH_PUBLIC_DNS_HOST"
   scheme: internet-facing
   targetType: ip
-  certificateArn: ""
+  certificateArn: "REPLACE_WITH_ACM_CERTIFICATE_ARN"
 
 modelArtifacts:
   enabled: false
