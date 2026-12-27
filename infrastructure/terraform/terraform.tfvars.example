@@ -11,3 +11,9 @@ node_instance_types = ["t3.large"]
 node_desired_size   = 2
 node_min_size       = 2
 node_max_size       = 4
+
+# Managed data services (ongoing AWS charges apply).
+db_instance_class        = "db.t4g.micro"
+db_backup_retention_days = 7
+msk_instance_type        = "kafka.t3.small"
+msk_broker_storage_gib   = 20
