@@ -44,3 +44,51 @@ def test_build_forecast_points_shapes_output():
     # timestamps should be strictly increasing
     timestamps = [p["forecast_ts"] for p in points]
     assert timestamps == sorted(timestamps)
+def test_forecaster_reloads_model_when_artifacts_change(tmp_path, monkeypatch):
+    import json
+    import sys
+    import types
+
+    model_path = tmp_path / "forecaster_central.keras"
+    meta_path = tmp_path / "forecaster_central.meta.json"
+    model_path.write_bytes(b"model-v1")
+    meta_path.write_text(json.dumps({
+        "region": "central", "data_min": 0.0, "data_max": 200.0
+    }))
+    monkeypatch.setenv("MODEL_ARTIFACTS_DIR", str(tmp_path))
+
+    class FakeModel:
+        def predict(self, values, verbose=0):
+            return np.ones((1, HORIZON_HOURS), dtype="float32") * 0.5
+
+    loaded = []
+    fake_tf = types.SimpleNamespace(
+        keras=types.SimpleNamespace(
+            models=types.SimpleNamespace(
+                load_model=lambda path: loaded.append(path) or FakeModel()
+            )
+        )
+    )
+    monkeypatch.setitem(sys.modules, "tensorflow", fake_tf)
+
+    from app.config import Settings
+    import app.ml.forecaster as forecaster_module
+    forecaster_module.settings = Settings()
+
+    forecaster = Forecaster("central")
+    assert forecaster.is_trained
+    assert len(loaded) == 1
+
+    # A later model + metadata pair represents a new successful training run.
+    model_path.write_bytes(b"model-v2")
+    meta_path.write_text(json.dumps({
+        "region": "central", "data_min": 10.0, "data_max": 210.0
+    }))
+    import os
+    os.utime(model_path, ns=(model_path.stat().st_atime_ns, model_path.stat().st_mtime_ns + 2_000_000))
+    os.utime(meta_path, ns=(meta_path.stat().st_atime_ns, model_path.stat().st_mtime_ns + 4_000_000))
+
+    predictions, status = forecaster.predict([100.0] * 168)
+    assert status == "trained"
+    assert len(predictions) == HORIZON_HOURS
+    assert len(loaded) == 2
