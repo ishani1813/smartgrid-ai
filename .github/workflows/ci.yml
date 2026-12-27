@@ -84,12 +84,12 @@ jobs:
       - name: Lint chart
         run: helm lint infrastructure/helm/smartgrid-ai
       - name: Render development values
-        run: helm template smartgrid infrastructure/helm/smartgrid-ai -f infrastructure/helm/smartgrid-ai/values-dev.yaml --namespace smartgrid > /tmp/smartgrid-dev.yaml
+        run: helm template smartgrid infrastructure/helm/smartgrid-ai -f infrastructure/helm/smartgrid-ai/values-dev.yaml --namespace smartgrid > "$RUNNER_TEMP/smartgrid-dev.yaml"
       - name: Render production values
-        run: helm template smartgrid infrastructure/helm/smartgrid-ai -f infrastructure/helm/smartgrid-ai/values-prod.yaml --namespace smartgrid > /tmp/smartgrid-prod.yaml
+        run: helm template smartgrid infrastructure/helm/smartgrid-ai -f infrastructure/helm/smartgrid-ai/values-prod.yaml --namespace smartgrid > "$RUNNER_TEMP/smartgrid-prod.yaml"
       - name: Validate rendered Helm resources
         run: |
-          docker run --rm -v "$PWD:/work" -w /work ghcr.io/yannh/kubeconform:v0.6.7 \
+          docker run --rm -v "$PWD:/work" -v "$RUNNER_TEMP:/tmp" -w /work ghcr.io/yannh/kubeconform:v0.6.7 \
             -strict -summary /tmp/smartgrid-dev.yaml /tmp/smartgrid-prod.yaml
       - name: Validate raw Kubernetes manifests
         run: |
