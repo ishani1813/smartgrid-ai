@@ -230,24 +230,29 @@ resource "aws_security_group" "postgres" {
     protocol        = "tcp"
     security_groups = [module.eks.node_security_group_id]
   }
+
   egress {
     from_port   = 0
     to_port     = 0
     protocol    = "-1"
     cidr_blocks = ["0.0.0.0/0"]
   }
+
   tags = local.tags
 }
 
 resource "aws_db_subnet_group" "postgres" {
   name       = "${local.name}-postgres"
   subnet_ids = module.vpc.private_subnets
-  tags       = local.tags
+
+  tags = local.tags
 }
+
 resource "random_password" "postgres" {
   length  = 32
   special = false
 }
+
 resource "aws_db_instance" "postgres" {
   identifier                  = "${local.name}-postgres"
   engine                      = "postgres"
@@ -272,6 +277,7 @@ resource "aws_db_instance" "postgres" {
   final_snapshot_identifier   = var.environment == "prod" ? "${local.name}-postgres-final" : null
   copy_tags_to_snapshot       = true
   apply_immediately           = false
+
   tags = local.tags
 }
 
@@ -280,6 +286,7 @@ resource "aws_security_group" "msk" {
   name        = "${local.name}-msk"
   description = "Allow TLS Kafka traffic only from EKS workers."
   vpc_id      = module.vpc.vpc_id
+
   ingress {
     description     = "MSK SASL/SCRAM TLS from EKS workloads"
     from_port       = 9096
@@ -287,12 +294,14 @@ resource "aws_security_group" "msk" {
     protocol        = "tcp"
     security_groups = [module.eks.node_security_group_id]
   }
+
   egress {
     from_port   = 0
     to_port     = 0
     protocol    = "-1"
     cidr_blocks = ["0.0.0.0/0"]
   }
+
   tags = local.tags
 }
 
@@ -300,6 +309,7 @@ resource "aws_kms_key" "msk_scram" {
   description             = "Encrypt MSK SCRAM credentials for ${local.name}."
   deletion_window_in_days = 7
   enable_key_rotation     = true
+
   tags = local.tags
 }
 
@@ -307,15 +317,18 @@ resource "aws_kms_alias" "msk_scram" {
   name          = "alias/${local.name}-msk-scram"
   target_key_id = aws_kms_key.msk_scram.key_id
 }
+
 resource "random_password" "msk_scram" {
   length  = 32
   special = false
 }
+
 resource "aws_secretsmanager_secret" "msk_scram" {
   name                    = "AmazonMSK_${local.name}-scram"
   description             = "MSK SCRAM-SHA-512 credentials."
   kms_key_id              = aws_kms_key.msk_scram.arn
   recovery_window_in_days = 7
+
   tags = local.tags
 }
 
@@ -326,20 +339,24 @@ resource "aws_secretsmanager_secret_version" "msk_scram" {
     password = random_password.msk_scram.result
   })
 }
+
 resource "aws_msk_cluster" "smartgrid" {
   cluster_name           = "${local.name}-kafka"
   kafka_version          = "3.7.x"
   number_of_broker_nodes = 2
+
   broker_node_group_info {
     instance_type   = var.msk_instance_type
     client_subnets  = slice(module.vpc.private_subnets, 0, 2)
     security_groups = [aws_security_group.msk.id]
+
     storage_info {
       ebs_storage_info {
         volume_size = var.msk_broker_storage_gib
       }
     }
   }
+
   client_authentication {
     sasl {
       scram {
@@ -347,16 +364,21 @@ resource "aws_msk_cluster" "smartgrid" {
       }
     }
   }
+
   encryption_info {
     encryption_in_transit {
       client_broker = "TLS"
       in_cluster    = true
     }
   }
+
   enhanced_monitoring = "DEFAULT"
-  tags       = local.tags
+
+  tags = local.tags
+
   depends_on = [aws_secretsmanager_secret_version.msk_scram]
 }
+
 resource "aws_msk_scram_secret_association" "smartgrid" {
   cluster_arn     = aws_msk_cluster.smartgrid.arn
   secret_arn_list = [aws_secretsmanager_secret.msk_scram.arn]
@@ -367,6 +389,7 @@ resource "aws_secretsmanager_secret" "runtime" {
   name                    = "${local.name}/runtime"
   description             = "SmartGrid AI runtime connection settings."
   recovery_window_in_days = 7
+
   tags = local.tags
 }
 
