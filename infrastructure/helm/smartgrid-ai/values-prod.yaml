@@ -1,6 +1,7 @@
 backend:
   replicaCount: 3
   image:
+    tag: "REPLACE_WITH_IMMUTABLE_RELEASE_TAG"
     pullPolicy: IfNotPresent
   autoscaling:
     enabled: true
@@ -11,15 +12,19 @@ backend:
     CORS_ORIGINS: "https://app.smartgrid.example.com"
     MODEL_ARTIFACTS_DIR: /app/model_artifacts
     DEMO_MODE: "false"
-    MODEL_ARTIFACTS_S3_BUCKET: ""
+    MODEL_ARTIFACTS_S3_BUCKET: "REPLACE_WITH_MODEL_ARTIFACTS_BUCKET"
     MODEL_ARTIFACTS_S3_PREFIX: smartgrid/model-artifacts
 
 frontend:
   replicaCount: 2
+  image:
+    tag: "REPLACE_WITH_IMMUTABLE_RELEASE_TAG"
 
 dbWriter:
   enabled: true
   replicaCount: 1
+  image:
+    tag: "REPLACE_WITH_IMMUTABLE_RELEASE_TAG"
 
 ingress:
   enabled: true
