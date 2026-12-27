@@ -254,29 +254,29 @@ resource "random_password" "postgres" {
 }
 
 resource "aws_db_instance" "postgres" {
-  identifier                  = "${local.name}-postgres"
-  engine                      = "postgres"
-  engine_version              = "16"
-  instance_class              = var.db_instance_class
-  allocated_storage           = 20
-  max_allocated_storage       = 100
-  storage_type                = "gp3"
-  storage_encrypted           = true
-  db_name                     = "smartgrid"
-  username                    = "smartgrid_admin"
-  password                    = random_password.postgres.result
-  port                        = 5432
-  db_subnet_group_name        = aws_db_subnet_group.postgres.name
-  vpc_security_group_ids      = [aws_security_group.postgres.id]
-  publicly_accessible         = false
-  multi_az                    = false
-  backup_retention_period     = var.db_backup_retention_days
-  auto_minor_version_upgrade  = true
-  deletion_protection         = var.environment == "prod"
-  skip_final_snapshot         = var.environment != "prod"
-  final_snapshot_identifier   = var.environment == "prod" ? "${local.name}-postgres-final" : null
-  copy_tags_to_snapshot       = true
-  apply_immediately           = false
+  identifier                 = "${local.name}-postgres"
+  engine                     = "postgres"
+  engine_version             = "16"
+  instance_class             = var.db_instance_class
+  allocated_storage          = 20
+  max_allocated_storage      = 100
+  storage_type               = "gp3"
+  storage_encrypted          = true
+  db_name                    = "smartgrid"
+  username                   = "smartgrid_admin"
+  password                   = random_password.postgres.result
+  port                       = 5432
+  db_subnet_group_name       = aws_db_subnet_group.postgres.name
+  vpc_security_group_ids     = [aws_security_group.postgres.id]
+  publicly_accessible        = false
+  multi_az                   = false
+  backup_retention_period    = var.db_backup_retention_days
+  auto_minor_version_upgrade = true
+  deletion_protection        = var.environment == "prod"
+  skip_final_snapshot        = var.environment != "prod"
+  final_snapshot_identifier  = var.environment == "prod" ? "${local.name}-postgres-final" : null
+  copy_tags_to_snapshot      = true
+  apply_immediately          = false
 
   tags = local.tags
 }
