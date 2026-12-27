@@ -2,10 +2,10 @@
 Loads the LSTM model produced by ml/forecasting/train.py and serves
 next-24-hour demand forecasts.
 
-Falls back to a naive seasonal-baseline forecast (same hour, previous day's
-average) if no trained model artifact is present yet -- so the API is always
-usable, even before the first training run has happened, and demos degrade
-gracefully instead of throwing 500s.
+A forecaster checks artifact timestamps on each prediction, so long-running
+API workers can pick up a newly published model from shared persistent storage
+without requiring a pod restart. Missing or invalid artifacts retain the
+last successfully loaded model, or use the seasonal fallback on first load.
 """
 from __future__ import annotations
 
@@ -27,23 +27,46 @@ class Forecaster:
         self.region = region
         self.model = None
         self.meta = None
+        self._artifact_signature = None
         self._try_load()
 
     def _try_load(self) -> None:
         model_path = os.path.join(settings.model_artifacts_dir, f"forecaster_{self.region}.keras")
         meta_path = os.path.join(settings.model_artifacts_dir, f"forecaster_{self.region}.meta.json")
 
-        if not (os.path.exists(model_path) and os.path.exists(meta_path)):
+        try:
+            model_stat = os.stat(model_path)
+            meta_stat = os.stat(meta_path)
+        except FileNotFoundError:
+            return
+
+        # train.py publishes metadata last. Do not observe a model file before
+        # its matching metadata has been atomically published.
+        if meta_stat.st_mtime_ns < model_stat.st_mtime_ns:
+            return
+
+        signature = (
+            model_stat.st_mtime_ns, model_stat.st_size,
+            meta_stat.st_mtime_ns, meta_stat.st_size,
+        )
+        if signature == self._artifact_signature:
             return
 
         try:
             import tensorflow as tf
-            self.model = tf.keras.models.load_model(model_path)
-            with open(meta_path) as f:
-                self.meta = json.load(f)
+            model = tf.keras.models.load_model(model_path)
+            with open(meta_path, encoding="utf-8") as f:
+                metadata = json.load(f)
+            if metadata.get("region") != self.region:
+                raise ValueError("Model metadata region does not match requested region")
         except Exception as exc:  # noqa: BLE001
+            # Keep serving the last known-good model if a new artifact is bad.
             print(f"[forecaster] failed to load model for {self.region}: {exc}")
-            self.model = None
+            return
+
+        self.model = model
+        self.meta = metadata
+        self._artifact_signature = signature
 
     @property
     def is_trained(self) -> bool:
@@ -54,6 +77,7 @@ class Forecaster:
         recent_load_mw: last LOOKBACK_HOURS hourly aggregate loads (MW),
         oldest first. Returns (predicted_mw for next HORIZON_HOURS, status).
         """
+        self._try_load()
         if self.is_trained and len(recent_load_mw) >= LOOKBACK_HOURS:
             window = np.array(recent_load_mw[-LOOKBACK_HOURS:], dtype="float32")
             data_min, data_max = self.meta["data_min"], self.meta["data_max"]
