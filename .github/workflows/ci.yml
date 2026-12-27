@@ -113,22 +113,43 @@ jobs:
             --set ingress.host=smartgrid.example.test \
             --set ingress.certificateArn=arn:aws:acm:ap-south-1:123456789012:certificate/00000000-0000-0000-0000-000000000000 \
             > "$RUNNER_TEMP/smartgrid-prod.yaml"
-      - name: Validate rendered Helm resources
+      - name: Validate rendered Helm resources and raw Kubernetes manifests
+        shell: bash
         run: |
-          docker run --rm -v "$PWD:/work" -v "$RUNNER_TEMP:/tmp" -w /work ghcr.io/yannh/kubeconform:v0.6.7 \
-            -strict -summary /tmp/smartgrid-dev.yaml /tmp/smartgrid-prod.yaml
-      - name: Validate raw Kubernetes manifests
-        run: |
-          docker run --rm -v "$PWD:/work" -w /work ghcr.io/yannh/kubeconform:v0.6.7 \
-            -strict -summary \
-            infrastructure/kubernetes/backend-deployment.yaml \
-            infrastructure/kubernetes/frontend-deployment.yaml \
-            infrastructure/kubernetes/db-writer-deployment.yaml \
-            infrastructure/kubernetes/ingress.yaml \
-            infrastructure/kubernetes/configmap.example.yaml \
-            infrastructure/kubernetes/model-artifacts-pvc.yaml \
-            infrastructure/kubernetes/monitoring/prometheus.yaml \
+          set -euo pipefail
+
+          manifests=(
+            /tmp/smartgrid-dev.yaml
+            /tmp/smartgrid-prod.yaml
+            infrastructure/kubernetes/backend-deployment.yaml
+            infrastructure/kubernetes/frontend-deployment.yaml
+            infrastructure/kubernetes/db-writer-deployment.yaml
+            infrastructure/kubernetes/ingress.yaml
+            infrastructure/kubernetes/configmap.example.yaml
+            infrastructure/kubernetes/model-artifacts-pvc.yaml
+            infrastructure/kubernetes/monitoring/prometheus.yaml
             infrastructure/kubernetes/monitoring/grafana.yaml
+          )
+
+          for attempt in 1 2 3; do
+            echo "Kubernetes schema validation attempt ${attempt}/3"
+            if docker run --rm \
+              -v "$PWD:/work" \
+              -v "$RUNNER_TEMP:/tmp" \
+              -w /work \
+              ghcr.io/yannh/kubeconform:v0.6.7 \
+              -strict -summary -cache /tmp/kubeconform-cache "${manifests[@]}"; then
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              echo "Schema validation failed; retrying after a short delay."
+              sleep 10
+            fi
+          done
+
+          echo "Kubernetes schema validation failed after 3 attempts."
+          exit 1
 
   terraform-validation:
     name: Terraform format and validation
