@@ -216,3 +216,125 @@ resource "aws_iam_role_policy_attachment" "backend_artifact_read" {
   role       = aws_iam_role.backend_artifact_reader.name
   policy_arn = aws_iam_policy.backend_artifact_read.arn
 }
+
+# Managed PostgreSQL for the API and Kafka persistence consumer.
+resource "aws_security_group" "postgres" {
+  name        = "${local.name}-postgres"
+  description = "Allow PostgreSQL only from EKS worker nodes."
+  vpc_id      = module.vpc.vpc_id
+  ingress {
+    description     = "PostgreSQL from EKS workloads"
+    from_port       = 5432
+    to_port         = 5432
+    protocol        = "tcp"
+    security_groups = [module.eks.node_security_group_id]
+  }
+  egress { from_port = 0, to_port = 0, protocol = "-1", cidr_blocks = ["0.0.0.0/0"] }
+  tags = local.tags
+}
+resource "aws_db_subnet_group" "postgres" {
+  name       = "${local.name}-postgres"
+  subnet_ids = module.vpc.private_subnets
+  tags       = local.tags
+}
+resource "random_password" "postgres" { length = 32, special = false }
+resource "aws_db_instance" "postgres" {
+  identifier                  = "${local.name}-postgres"
+  engine                      = "postgres"
+  engine_version              = "16"
+  instance_class              = var.db_instance_class
+  allocated_storage           = 20
+  max_allocated_storage       = 100
+  storage_type                = "gp3"
+  storage_encrypted           = true
+  db_name                     = "smartgrid"
+  username                    = "smartgrid_admin"
+  password                    = random_password.postgres.result
+  port                        = 5432
+  db_subnet_group_name        = aws_db_subnet_group.postgres.name
+  vpc_security_group_ids      = [aws_security_group.postgres.id]
+  publicly_accessible         = false
+  multi_az                    = false
+  backup_retention_period     = var.db_backup_retention_days
+  auto_minor_version_upgrade  = true
+  deletion_protection         = var.environment == "prod"
+  skip_final_snapshot         = var.environment != "prod"
+  final_snapshot_identifier   = var.environment == "prod" ? "${local.name}-postgres-final" : null
+  copy_tags_to_snapshot       = true
+  apply_immediately           = false
+  tags = local.tags
+}
+
+# Provisioned MSK uses SASL/SCRAM over TLS, supported by kafka-python.
+resource "aws_security_group" "msk" {
+  name        = "${local.name}-msk"
+  description = "Allow TLS Kafka traffic only from EKS workers."
+  vpc_id      = module.vpc.vpc_id
+  ingress {
+    description     = "MSK SASL/SCRAM TLS from EKS workloads"
+    from_port       = 9096
+    to_port         = 9096
+    protocol        = "tcp"
+    security_groups = [module.eks.node_security_group_id]
+  }
+  egress { from_port = 0, to_port = 0, protocol = "-1", cidr_blocks = ["0.0.0.0/0"] }
+  tags = local.tags
+}
+resource "aws_kms_key" "msk_scram" {
+  description             = "Encrypt MSK SCRAM credentials for ${local.name}."
+  deletion_window_in_days = 7
+  enable_key_rotation     = true
+  tags = local.tags
+}
+resource "aws_kms_alias" "msk_scram" {
+  name          = "alias/${local.name}-msk-scram"
+  target_key_id = aws_kms_key.msk_scram.key_id
+}
+resource "random_password" "msk_scram" { length = 32, special = false }
+resource "aws_secretsmanager_secret" "msk_scram" {
+  name                    = "AmazonMSK_${local.name}-scram"
+  description             = "MSK SCRAM-SHA-512 credentials."
+  kms_key_id              = aws_kms_key.msk_scram.arn
+  recovery_window_in_days = 7
+  tags = local.tags
+}
+resource "aws_secretsmanager_secret_version" "msk_scram" {
+  secret_id = aws_secretsmanager_secret.msk_scram.id
+  secret_string = jsonencode({ username = "smartgrid_kafka", password = random_password.msk_scram.result })
+}
+resource "aws_msk_cluster" "smartgrid" {
+  cluster_name           = "${local.name}-kafka"
+  kafka_version          = "3.7.x"
+  number_of_broker_nodes = 2
+  broker_node_group_info {
+    instance_type   = var.msk_instance_type
+    client_subnets  = slice(module.vpc.private_subnets, 0, 2)
+    security_groups = [aws_security_group.msk.id]
+    storage_info { ebs_storage_info { volume_size = var.msk_broker_storage_gib } }
+  }
+  client_authentication { sasl { scram { enabled = true } } }
+  encryption_info { encryption_in_transit { client_broker = "TLS", in_cluster = true } }
+  enhanced_monitoring = "DEFAULT"
+  tags = local.tags
+  depends_on = [aws_secretsmanager_secret_version.msk_scram]
+}
+resource "aws_msk_scram_secret_association" "smartgrid" {
+  cluster_arn     = aws_msk_cluster.smartgrid.arn
+  secret_arn_list = [aws_secretsmanager_secret.msk_scram.arn]
+}
+
+# ExternalSecret runtime payload consumed by both existing workloads.
+resource "aws_secretsmanager_secret" "runtime" {
+  name                    = "${local.name}/runtime"
+  description             = "SmartGrid AI runtime connection settings."
+  recovery_window_in_days = 7
+  tags = local.tags
+}
+resource "aws_secretsmanager_secret_version" "runtime" {
+  secret_id = aws_secretsmanager_secret.runtime.id
+  secret_string = jsonencode({
+    DATABASE_URL        = "postgresql://smartgrid_admin:${random_password.postgres.result}@${aws_db_instance.postgres.address}:5432/smartgrid"
+    KAFKA_SASL_USERNAME = "smartgrid_kafka"
+    KAFKA_SASL_PASSWORD = random_password.msk_scram.result
+  })
+}
