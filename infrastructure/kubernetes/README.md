@@ -12,7 +12,7 @@ stateful workloads.
 | Kafka / Zookeeper | Amazon MSK |
 | PostgreSQL | Amazon RDS for PostgreSQL |
 | Airflow | Amazon MWAA |
-| model artifacts | Shared EFS (RWX) or an object-storage distribution design |
+| model artifacts | Versioned S3 objects synchronized by backend pods |
 
 ## Prerequisites
 
@@ -42,11 +42,17 @@ The ConfigMap example uses a placeholder Kafka endpoint and must be edited.
 
 ## Model artifacts
 
-The backend pods mount the shared `smartgrid-model-artifacts` claim. Airflow
-workers must write trained artifacts to the same EFS-backed path (or to an
-object store plus a deployment-time synchronization mechanism). A local
-worker `/tmp` directory or pod-local filesystem is not shared. For a
-multi-replica backend, do not use a ReadWriteOnce claim.
+The preferred production path is S3. The MWAA execution role publishes
+versioned model and metadata objects and updates a per-region `latest.json`
+manifest only after both uploads succeed. EKS backend pods use workload
+identity (IRSA or EKS Pod Identity) with read-only access to the model prefix,
+then synchronize the committed artifact pair into their local
+`MODEL_ARTIFACTS_DIR`. Configure `MODEL_ARTIFACTS_S3_BUCKET` and
+`MODEL_ARTIFACTS_S3_PREFIX` in the backend ConfigMap/Helm values.
+
+The optional EFS PVC remains available for environments where both training
+and serving workloads can mount the same filesystem. Do not assume MWAA can
+mount an EKS PVC or that a task-local directory is shared.
 
 ## Ingress and TLS
 
