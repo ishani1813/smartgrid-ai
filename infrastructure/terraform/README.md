@@ -9,11 +9,13 @@ SmartGrid AI project:
 - Immutable, scan-on-push ECR repositories for the application containers.
 - Private, versioned, AES-256-encrypted S3 bucket for forecasting artifacts.
 - Private RDS PostgreSQL and two-broker Amazon MSK with TLS/SCRAM authentication.
+- EBS CSI managed add-on with IRSA for Kubernetes persistent volumes.
+- A least-privilege IRSA role for External Secrets Operator to read the runtime secret.
 - Secrets Manager runtime connection secret and MSK-associated SCRAM credentials.
 - Least-privilege IRSA role allowing the backend ServiceAccount to read only
   `smartgrid/model-artifacts/*` from that bucket.
 
-MWAA, External Secrets Operator, ALB Controller, and CloudWatch integration remain external follow-up components. RDS and MSK are provisioned here.
+MWAA, the External Secrets Operator installation and ClusterSecretStore, AWS Load Balancer Controller, and CloudWatch integration remain external follow-up components. Terraform creates the External Secrets IRSA role and the EBS CSI managed add-on. RDS and MSK are provisioned here.
 
 ## Prerequisites
 
@@ -140,6 +142,8 @@ cluster in the VPC private subnets. Security groups allow PostgreSQL (5432) and
 MSK SASL/SCRAM TLS (9096) only from the EKS managed node security group. MSK
 uses SCRAM-SHA-512 over TLS because the current kafka-python producer and
 consumer support it; MSK IAM authentication is not configured.
+
+The `external_secrets_role_arn` output identifies the IRSA role to annotate on the External Secrets Operator ServiceAccount `external-secrets` in namespace `external-secrets`. The role can read only the Terraform-created runtime secret. Configure the ClusterSecretStore to use this role.
 
 The `runtime_secret_arn` output identifies a Secrets Manager JSON secret
 containing `DATABASE_URL`, `KAFKA_SASL_USERNAME`, and
