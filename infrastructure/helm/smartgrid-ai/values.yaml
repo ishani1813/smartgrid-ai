@@ -93,3 +93,14 @@ ingress:
   targetType: ip
   certificateArn: ""
   groupName: smartgrid-ai
+
+# Optional External Secrets Operator integration. The referenced Secret Manager
+# object must be a JSON object with DATABASE_URL and any optional runtime keys.
+externalSecrets:
+  enabled: false
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: aws-secrets-manager
+  remoteKey: smartgrid/development/runtime
+  targetSecretName: smartgrid-secrets
