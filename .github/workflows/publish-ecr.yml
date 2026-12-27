@@ -32,11 +32,11 @@ jobs:
           - image: kafka-consumer
             repository: smartgrid-kafka-consumer
             context: ./kafka/consumers
-            dockerfile: ./kafka/consumers/Dockerfile
+            dockerfile: Dockerfile
           - image: kafka-producer
             repository: smartgrid-kafka-producer
             context: ./kafka/producers
-            dockerfile: ./kafka/producers/Dockerfile
+            dockerfile: Dockerfile
 
     steps:
       - name: Check out tagged source
