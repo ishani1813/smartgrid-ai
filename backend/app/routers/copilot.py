@@ -20,7 +20,7 @@ from app.schemas import CopilotRequest, CopilotResponse
 router = APIRouter(prefix="/api/copilot", tags=["copilot"])
 
 _PROMPT_PATH = os.path.join(
-    os.path.dirname(__file__), "..", "..", "..", "llm", "prompts", "copilot_system_prompt.txt"
+    os.path.dirname(__file__), "..", "..", "llm", "prompts", "copilot_system_prompt.txt"
 )
 
 
