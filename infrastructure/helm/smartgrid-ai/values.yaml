@@ -4,7 +4,7 @@ fullnameOverride: ""
 imagePullSecrets: []
 
 serviceAccount:
-  create: false
+  create: true
   name: ""
   annotations: {}
 
