@@ -82,6 +82,7 @@ def clean_and_aggregate(**context):
         .groupby("region")["consumption_kwh"]
         .resample("1h")
         .sum()
+        .div(1000.0)
         .rename("load_mw")
         .reset_index()
     )
@@ -129,7 +130,7 @@ def retrain_forecasting_model(**context):
             hourly = pd.read_sql_query(
                 """
                 SELECT date_trunc('hour', ts) AS ts,
-                       SUM(consumption_kwh)::double precision AS load_mw
+                       (SUM(consumption_kwh) / 1000.0)::double precision AS load_mw
                 FROM meter_readings
                 WHERE region = %s
                   AND ts >= NOW() - INTERVAL '14 days'
