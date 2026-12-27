@@ -47,3 +47,28 @@ output "backend_namespace" {
   value       = var.backend_namespace
   description = "Kubernetes namespace trusted by the backend IRSA role."
 }
+
+output "postgres_endpoint" {
+  value       = aws_db_instance.postgres.address
+  description = "Private RDS PostgreSQL endpoint."
+}
+output "postgres_database_name" {
+  value       = aws_db_instance.postgres.db_name
+  description = "Application database name."
+}
+output "runtime_secret_arn" {
+  value       = aws_secretsmanager_secret.runtime.arn
+  description = "Secrets Manager ARN for the External Secrets runtime payload."
+}
+output "msk_cluster_arn" {
+  value       = aws_msk_cluster.smartgrid.arn
+  description = "Amazon MSK provisioned cluster ARN."
+}
+output "msk_bootstrap_brokers_sasl_scram" {
+  value       = aws_msk_cluster.smartgrid.bootstrap_brokers_sasl_scram
+  description = "Private MSK bootstrap brokers using SASL/SCRAM over TLS."
+}
+output "msk_scram_secret_arn" {
+  value       = aws_secretsmanager_secret.msk_scram.arn
+  description = "MSK-associated SCRAM secret ARN."
+}
