@@ -13,9 +13,10 @@ model-artifact PVC.
 - A pre-created Kubernetes Secret named `smartgrid-secrets` by default,
   containing `DATABASE_URL` and optionally `GEMINI_API_KEY`.
 - A reachable Kafka broker. Its address is supplied as the non-secret
-  `KAFKA_BOOTSTRAP_SERVERS` ConfigMap value. Configure SASL credentials in
-  the Secret if the Kafka cluster requires authentication; the current
-  consumer implementation must also be configured for the matching auth mode.
+  `KAFKA_BOOTSTRAP_SERVERS` ConfigMap value. The current consumer uses
+  kafka-python's default PLAINTEXT connection; it does not yet implement
+  TLS, SASL/SCRAM, or Amazon MSK IAM authentication. Do not point it at an
+  authenticated production broker until that client configuration is added.
 - PostgreSQL and Kafka endpoints supplied by managed services for production.
   This chart deliberately does not install stateful databases or Kafka brokers.
 - AWS Load Balancer Controller when using the ALB Ingress.
@@ -82,9 +83,25 @@ Production values:
 helm upgrade --install smartgrid ./infrastructure/helm/smartgrid-ai -n smartgrid --create-namespace -f infrastructure/helm/smartgrid-ai/values-prod.yaml --set backend.image.repository=ACCOUNT.dkr.ecr.REGION.amazonaws.com/smartgrid-backend --set frontend.image.repository=ACCOUNT.dkr.ecr.REGION.amazonaws.com/smartgrid-frontend --set dbWriter.image.repository=ACCOUNT.dkr.ecr.REGION.amazonaws.com/smartgrid-kafka-consumer --set backend.image.tag=RELEASE_SHA --set frontend.image.tag=RELEASE_SHA --set dbWriter.image.tag=RELEASE_SHA --set backend.env.MODEL_ARTIFACTS_S3_BUCKET=MODEL_ARTIFACTS_BUCKET --set ingress.host=app.example.com --set ingress.certificateArn=arn:aws:acm:REGION:ACCOUNT:certificate/ID --set-string 'serviceAccount.annotations.eks\.amazonaws\.com/role-arn=arn:aws:iam::ACCOUNT:role/ROLE'
 ```
 
-Do not put credentials in values files or command history. Create the
-Kubernetes Secret through AWS Secrets Manager + External Secrets Operator
-(or another approved secret manager) before installing the chart.
+Create the `smartgrid-secrets` Secret before installing the chart. It must
+contain `DATABASE_URL` (for example,
+`postgresql://USER:PASSWORD@HOST:5432/DATABASE`); `GEMINI_API_KEY` is
+optional for deployments that use that integration. Both the backend and
+db-writer consume this Secret. For production, sync it from AWS Secrets
+Manager with External Secrets Operator or another approved secret manager.
+Do not commit credentials, put them in Helm values, or pass them on a
+command line. For a controlled non-production environment, you can create
+a local, untracked env file with the required key and apply it as follows:
+
+```bash
+kubectl create secret generic smartgrid-secrets \\
+  --namespace smartgrid \\
+  --from-env-file=.env.k8s \\
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+Keep `.env.k8s` out of version control and restrict access to it. The file
+must contain `DATABASE_URL=...` and may contain `GEMINI_API_KEY=...`.
 
 ## S3 model artifact distribution
 
