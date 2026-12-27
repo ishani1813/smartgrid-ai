@@ -48,11 +48,11 @@ module "vpc" {
 }
 
 module "eks" {
-  source  = "terraform-aws-modules/eks/aws"
-  version = "20.31.6"
+  source                                   = "terraform-aws-modules/eks/aws"
+  version                                  = "20.31.6"
 
-  cluster_name    = local.name
-  cluster_version = var.cluster_version
+  cluster_name                             = local.name
+  cluster_version                          = var.cluster_version
 
   cluster_endpoint_private_access          = true
   cluster_endpoint_public_access           = var.cluster_endpoint_public_access
@@ -61,11 +61,11 @@ module "eks" {
   enable_irsa                              = true
   enable_cluster_creator_admin_permissions = true
 
-  vpc_id                   = module.vpc.vpc_id
-  subnet_ids               = module.vpc.private_subnets
-  control_plane_subnet_ids = module.vpc.private_subnets
+  vpc_id                                   = module.vpc.vpc_id
+  subnet_ids                               = module.vpc.private_subnets
+  control_plane_subnet_ids                 = module.vpc.private_subnets
 
-  eks_managed_node_groups = {
+  eks_managed_node_groups                  = {
     general = {
       name           = "${local.name}-general"
       instance_types = var.node_instance_types
@@ -76,7 +76,7 @@ module "eks" {
     }
   }
 
-  tags = local.tags
+  tags                                     = local.tags
 }
 
 resource "aws_ecr_repository" "application" {
