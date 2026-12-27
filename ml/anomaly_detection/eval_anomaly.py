@@ -9,7 +9,7 @@ Run from ml/anomaly_detection/:
 import numpy as np
 import pandas as pd
 
-from detector import score_recent_readings
+from detector import RegionalAnomalyDetector
 
 
 def evaluate(n: int, n_anomalies: int, seed: int = 42) -> dict:
@@ -25,12 +25,20 @@ def evaluate(n: int, n_anomalies: int, seed: int = 42) -> dict:
     df.loc[spike_idx, "consumption_kwh"] *= rng.uniform(4, 10, size=n_anomalies)
     true_anomaly[spike_idx] = True
 
-    scored = score_recent_readings(df)
+    # Fit the unsupervised detector only on the training partition, then
+    # measure it on unseen rows. Scoring the same rows used by fit would
+    # produce an optimistically biased evaluation.
+    indices = rng.permutation(n)
+    split = int(n * 0.70)
+    train_idx, test_idx = indices[:split], indices[split:]
+    detector = RegionalAnomalyDetector().fit(df.iloc[train_idx])
+    scored = detector.score(df.iloc[test_idx])
     pred = scored["is_anomaly"].to_numpy()
+    actual = true_anomaly[test_idx]
 
-    tp = int((pred & true_anomaly).sum())
-    fp = int((pred & ~true_anomaly).sum())
-    fn = int((~pred & true_anomaly).sum())
+    tp = int((pred & actual).sum())
+    fp = int((pred & ~actual).sum())
+    fn = int((~pred & actual).sum())
 
     precision = tp / (tp + fp) if (tp + fp) else 0.0
     recall = tp / (tp + fn) if (tp + fn) else 0.0
