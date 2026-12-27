@@ -72,3 +72,7 @@ output "msk_scram_secret_arn" {
   value       = aws_secretsmanager_secret.msk_scram.arn
   description = "MSK-associated SCRAM secret ARN."
 }
+output "external_secrets_role_arn" {
+  value       = aws_iam_role.external_secrets.arn
+  description = "Annotate the External Secrets Operator ServiceAccount with this IAM role ARN."
+}
