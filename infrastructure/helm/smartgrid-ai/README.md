@@ -120,9 +120,18 @@ needs `s3:PutObject` on that prefix. Do not use static AWS keys.
 - The chart expects externally managed PostgreSQL and Kafka in production.
 - The db-writer is intentionally a single replica; scale only after reviewing
   topic partitions and consumer-group throughput.
-- Prometheus/Grafana manifests are under
-  `infrastructure/kubernetes/monitoring/`. Prometheus storage is ephemeral;
-  configure persistence and alerting before production use.
+- Prometheus, Grafana, and Alertmanager manifests are under
+  `infrastructure/kubernetes/monitoring/`. Prometheus retains 15 days of TSDB
+  data on a 20Gi PVC; Grafana stores its state on a 5Gi PVC; Alertmanager
+  stores silences and notification state on a 2Gi PVC. These claims use the
+  cluster's default StorageClass unless a `storageClassName` is added.
+- Prometheus evaluates backend availability, 5xx rate, and p95 latency alerts.
+  Alertmanager currently has a safe no-op receiver: alerts are evaluated and
+  visible in its UI, but no external notifications are sent until an approved
+  receiver (for example, email or a team webhook) is configured in
+  `alertmanager-config`.
+- Create the `grafana-admin` Secret in the `monitoring` namespace before
+  deploying Grafana. Do not commit its password to Git.
 
 ## AWS Secrets Manager with External Secrets Operator
 
