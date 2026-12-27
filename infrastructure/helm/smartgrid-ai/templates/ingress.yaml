@@ -17,7 +17,7 @@ metadata:
     alb.ingress.kubernetes.io/ssl-redirect: "443"
     {{- end }}
 spec:
-  ingressClassName: {{ .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className | quote }}
   rules:
     - host: {{ .Values.ingress.host | quote }}
       http:
