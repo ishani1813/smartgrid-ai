@@ -11,11 +11,11 @@ Smart meter devices / simulator
              |
        IoT or ingestion bridge                 (future)
              |
-       Amazon MSK                              (future)
+       Amazon MSK                              (Terraform-managed)
              |
      Kafka consumer on EKS
              |
-       Amazon RDS                              (future)
+       Amazon RDS                              (Terraform-managed)
              |
        FastAPI on EKS ------ React frontend on EKS
              |
@@ -39,16 +39,16 @@ CloudWatch integration is a future operational task
 | Concern | Local implementation | AWS target | Repository status |
 |---|---|---|---|
 | Meter ingestion | Meter simulator | IoT Core or approved AMI/MQTT/HTTP bridge | AWS integration is a design target |
-| Event streaming | Kafka and Zookeeper | Amazon MSK | Managed service is not provisioned by current Terraform |
+| Event streaming | Kafka and Zookeeper | Amazon MSK | Two-broker provisioned MSK with TLS/SCRAM is defined in Terraform; deployment not yet applied |
 | Stream processing | Kafka consumer / db-writer | Consumer workload on EKS | Application and Kubernetes deployment definitions exist |
-| Operational database | PostgreSQL | Amazon RDS for PostgreSQL | RDS is not provisioned by current Terraform |
+| Operational database | PostgreSQL | Amazon RDS for PostgreSQL | Private encrypted PostgreSQL instance is defined in Terraform; deployment not yet applied |
 | Historical data lake | Model and application data workflows | S3 with partitioned raw readings | Model-artifact bucket is provisioned by Terraform; raw-reading ingestion is future work |
 | Model orchestration | Apache Airflow DAG | Amazon MWAA | DAG exists; MWAA environment is not provisioned |
 | Model artifacts | Local artifact directory with optional S3 integration | Versioned S3 objects | S3 model-artifact bucket and backend read role are defined in Terraform |
 | Application runtime | Docker Compose | Amazon EKS | EKS foundation and Kubernetes/Helm deployment definitions exist |
 | Container registry | Local Docker images | Amazon ECR | ECR repositories are defined in Terraform |
 | Ingress | Local frontend/API routing | AWS Load Balancer Controller and ALB | Kubernetes/Helm Ingress definitions exist; controller and ALB are not provisioned by current Terraform |
-| Secrets | Environment variables / Kubernetes Secret | AWS Secrets Manager and External Secrets Operator | Integration is a deployment prerequisite/future task |
+| Secrets | Environment variables / Kubernetes Secret | AWS Secrets Manager and External Secrets Operator | Runtime and MSK SCRAM secrets plus an External Secrets IRSA role are defined; ESO and its ClusterSecretStore remain deployment prerequisites |
 | Monitoring | Prometheus and Grafana configuration | Managed or self-hosted monitoring plus CloudWatch | Prometheus/Grafana resources exist; CloudWatch integration is not configured |
 | BI | Power BI integration specification | RDS/Athena connectors | Documentation/specification only; no deployed report is included |
 
@@ -65,7 +65,7 @@ The Terraform root currently defines:
 - An IAM policy and IRSA role that allow the backend ServiceAccount to read only the configured model-artifact prefix.
 - S3 public-access blocking and a policy denying insecure transport.
 
-The foundation does **not** currently create RDS, MSK, MWAA, AWS Load Balancer Controller, External Secrets Operator, or a complete CloudWatch setup. Review `infrastructure/terraform/README.md` before planning any AWS resources.
+The Terraform foundation also defines private RDS PostgreSQL, two-broker MSK with TLS/SCRAM, the EBS CSI managed add-on and its IRSA role, and an External Secrets Operator IRSA role scoped to the runtime secret. These resources are configuration only until Terraform is applied. MWAA, AWS Load Balancer Controller, External Secrets Operator itself, its ClusterSecretStore, DNS/ACM, and a complete CloudWatch setup remain external deployment tasks. Review `infrastructure/terraform/README.md` before planning any AWS resources.
 
 ## Model artifact permissions
 
@@ -88,14 +88,14 @@ For a customer-managed KMS key, grant only the required encryption/decryption pe
 Before production use, plan and validate:
 
 1. Remote encrypted Terraform state with locking and recovery procedures.
-2. RDS backups, encryption, subnet groups, security groups, and connection management.
-3. MSK authentication, encryption, broker sizing, and Kafka topic/partition strategy.
-4. MWAA networking, execution role, DAG delivery, and S3 publishing permissions.
-5. AWS Load Balancer Controller installation and certificate/DNS management.
-6. External Secrets Operator or another approved secrets integration.
-7. Persistent monitoring storage, alerting, log retention, and operational dashboards.
-8. Multi-AZ egress and disaster-recovery requirements.
-9. Cost budgets and alarms for EKS, EC2, NAT Gateway, storage, and data transfer.
+2. Confirm the selected EKS Kubernetes version and add-on compatibility in the target AWS region.
+3. Review RDS backups, encryption, subnet groups, security groups, and connection management.
+4. Review MSK authentication, KMS key policy, encryption, broker sizing, and Kafka topic/partition strategy.
+5. Install External Secrets Operator and configure its ClusterSecretStore to use the Terraform-created IRSA role.
+6. Install AWS Load Balancer Controller and configure certificate/DNS management.
+7. Configure MWAA networking, execution role, DAG delivery, and S3 publishing permissions if managed Airflow is required.
+8. Validate persistent monitoring storage, alert delivery, log retention, and operational dashboards.
+9. Review multi-AZ egress, disaster recovery, cost budgets, and alarms for EKS, EC2, NAT Gateway, storage, and data transfer.
 
 ## Cost and deployment warning
 
