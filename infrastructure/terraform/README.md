@@ -8,12 +8,12 @@ SmartGrid AI project:
 - Private EKS cluster with an on-demand managed node group and IRSA enabled.
 - Immutable, scan-on-push ECR repositories for the application containers.
 - Private, versioned, AES-256-encrypted S3 bucket for forecasting artifacts.
+- Private RDS PostgreSQL and two-broker Amazon MSK with TLS/SCRAM authentication.
+- Secrets Manager runtime connection secret and MSK-associated SCRAM credentials.
 - Least-privilege IRSA role allowing the backend ServiceAccount to read only
   `smartgrid/model-artifacts/*` from that bucket.
 
-RDS PostgreSQL, MSK, MWAA, External Secrets Operator, ALB Controller, and
-CloudWatch integration are intentionally separate follow-up modules. They
-are not silently provisioned by this foundation.
+MWAA, External Secrets Operator, ALB Controller, and CloudWatch integration remain external follow-up components. RDS and MSK are provisioned here.
 
 ## Prerequisites
 
@@ -132,3 +132,29 @@ transfer incur charges. Destroying this stack deletes infrastructure; the
 model-artifact bucket is protected from force deletion and may need manual
 emptying before destroy. Never run `terraform destroy` against a shared or
 production workspace without an approved change plan.
+
+## Managed database and Kafka services
+
+Terraform provisions private PostgreSQL and a two-broker provisioned Amazon MSK
+cluster in the VPC private subnets. Security groups allow PostgreSQL (5432) and
+MSK SASL/SCRAM TLS (9096) only from the EKS managed node security group. MSK
+uses SCRAM-SHA-512 over TLS because the current kafka-python producer and
+consumer support it; MSK IAM authentication is not configured.
+
+The `runtime_secret_arn` output identifies a Secrets Manager JSON secret
+containing `DATABASE_URL`, `KAFKA_SASL_USERNAME`, and
+`KAFKA_SASL_PASSWORD`. Configure External Secrets Operator to read this
+secret, set Helm `externalSecrets.remoteKey` to
+`<name_prefix>-<environment>/runtime`, enable external secret syncing, and
+set Kafka bootstrap servers to the `msk_bootstrap_brokers_sasl_scram` output
+with `KAFKA_SECURITY_PROTOCOL: SASL_SSL` and
+`KAFKA_SASL_MECHANISM: SCRAM-SHA-512`.
+
+Terraform state contains generated database and Kafka credentials. Protect
+state with encryption and strict access controls; never commit state files.
+The MSK SCRAM secret is stored separately under the required `AmazonMSK_`
+prefix and associated with the cluster.
+
+RDS and MSK incur ongoing charges even when idle. The defaults use a small
+RDS instance and two small MSK brokers; review the plan and AWS pricing before
+applying. No AWS resources are created by CI or by these code changes.
