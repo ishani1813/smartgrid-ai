@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: smartgrid-config
+  labels:
+    app.kubernetes.io/name: smartgrid-ai
+data:
+  KAFKA_BOOTSTRAP_SERVERS: "your-msk-bootstrap:9092"
+  MODEL_ARTIFACTS_DIR: "/app/model_artifacts"
+  CORS_ORIGINS: "https://app.smartgrid.example.com"
+  DEMO_MODE: "false"
