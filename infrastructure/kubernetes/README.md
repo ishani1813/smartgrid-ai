@@ -66,3 +66,31 @@ annotations according to your AWS Load Balancer Controller setup.
 The reusable chart and environment values live in
 `../helm/smartgrid-ai`. Prefer Helm for repeatable environment-specific
 deployments; these raw manifests are reference examples.
+
+
+## Prometheus and Grafana monitoring
+
+Apply the monitoring stack after the application Services are deployed:
+
+```bash
+kubectl apply -f monitoring/prometheus.yaml
+kubectl create secret generic grafana-admin -n monitoring \
+  --from-literal=password='REPLACE_WITH_A_LONG_RANDOM_PASSWORD'
+kubectl apply -f monitoring/grafana.yaml
+kubectl -n monitoring port-forward svc/prometheus 9090:9090
+kubectl -n monitoring port-forward svc/grafana 3000:3000
+```
+
+Open Prometheus at `http://localhost:9090` and Grafana at
+`http://localhost:3000`. Grafana's admin username is `admin`; its password
+comes from the `grafana-admin` Secret. Do not expose either service publicly
+without authentication, TLS, and network restrictions.
+
+The backend exposes Prometheus metrics at `/metrics`. Prometheus discovers
+the `smartgrid-backend` Service through its scrape annotations. The included
+Grafana dashboard tracks request rate, p95 latency, and 5xx responses.
+
+The sample Prometheus deployment uses ephemeral storage and is intended as a
+starter/demo stack. For production, configure persistent storage, retention
+and resource sizing, alert rules/Alertmanager, and an authenticated Grafana
+access path. Apply RBAC according to your cluster security policy.
