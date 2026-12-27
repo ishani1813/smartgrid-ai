@@ -1,3 +1,4 @@
+environment: production
 serviceAccount:
   create: true
   name: smartgrid-backend
