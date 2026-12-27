@@ -1,0 +1,84 @@
+nameOverride: ""
+fullnameOverride: ""
+
+imagePullSecrets: []
+
+backend:
+  replicaCount: 2
+  image:
+    repository: smartgrid-backend
+    tag: latest
+    pullPolicy: IfNotPresent
+  service:
+    port: 80
+    targetPort: 8000
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  env:
+    CORS_ORIGINS: "https://app.smartgrid.example.com"
+    MODEL_ARTIFACTS_DIR: /app/model_artifacts
+    DEMO_MODE: "false"
+  secretName: smartgrid-secrets
+  configMapName: ""
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
+
+frontend:
+  replicaCount: 2
+  image:
+    repository: smartgrid-frontend
+    tag: latest
+    pullPolicy: IfNotPresent
+  service:
+    port: 80
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+
+dbWriter:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: smartgrid-kafka-consumer
+    tag: latest
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  secretName: smartgrid-secrets
+
+config:
+  KAFKA_BOOTSTRAP_SERVERS: "your-msk-bootstrap:9092"
+
+modelArtifacts:
+  enabled: false
+  existingClaim: ""
+  storageClassName: efs-sc
+  accessMode: ReadWriteMany
+  size: 10Gi
+
+ingress:
+  enabled: true
+  className: alb
+  host: app.smartgrid.example.com
+  scheme: internet-facing
+  targetType: ip
+  certificateArn: ""
+  groupName: smartgrid-ai
+
