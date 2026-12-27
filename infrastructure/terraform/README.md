@@ -50,6 +50,42 @@ or production use, configure a dedicated encrypted S3 state bucket and
 locking before the first apply. Do not commit `terraform.tfstate`,
 `.terraform/`, or real `terraform.tfvars` files.
 
+## Publish application images to ECR
+
+The workflow at `.github/workflows/publish-ecr.yml` builds and pushes the
+backend, frontend, Kafka consumer, and Kafka producer images when a version
+tag matching `v*` is pushed. It tags each image with the full source commit
+SHA, matching the immutable ECR repositories created by this Terraform root.
+It does not deploy to EKS.
+
+Before using it, configure GitHub repository settings:
+
+- Add the Actions secret `AWS_ROLE_TO_ASSUME` with the ARN of a dedicated
+  IAM role allowed to push images to these four ECR repositories.
+- Optionally add the Actions variable `AWS_REGION`; it defaults to
+  `ap-south-1`.
+- Configure the IAM role trust policy for the GitHub OIDC provider
+  `token.actions.githubusercontent.com`, audience
+  `sts.amazonaws.com`, and this repository's subject. For release tags, use
+  a narrowly scoped subject such as
+  `repo:ishani1813/smartgrid-ai:ref:refs/tags/v*`. The AWS account must
+  have the GitHub OIDC identity provider registered.
+- Grant the role only the ECR authentication and image upload actions
+  required for the four repositories. Do not store long-lived AWS access
+  keys in GitHub secrets.
+
+After the IAM role and repository settings are ready, create and push a
+version tag from the commit you intend to release:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Check the **Publish images to Amazon ECR** workflow before using its SHA tag
+in Helm. The workflow publishes images; it does not create AWS resources or
+perform a cluster deployment.
+
 ## Connect application workloads
 
 After applying, configure the Kubernetes ServiceAccount
