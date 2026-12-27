@@ -222,6 +222,7 @@ resource "aws_security_group" "postgres" {
   name        = "${local.name}-postgres"
   description = "Allow PostgreSQL only from EKS worker nodes."
   vpc_id      = module.vpc.vpc_id
+
   ingress {
     description     = "PostgreSQL from EKS workloads"
     from_port       = 5432
@@ -237,6 +238,7 @@ resource "aws_security_group" "postgres" {
   }
   tags = local.tags
 }
+
 resource "aws_db_subnet_group" "postgres" {
   name       = "${local.name}-postgres"
   subnet_ids = module.vpc.private_subnets
@@ -293,12 +295,14 @@ resource "aws_security_group" "msk" {
   }
   tags = local.tags
 }
+
 resource "aws_kms_key" "msk_scram" {
   description             = "Encrypt MSK SCRAM credentials for ${local.name}."
   deletion_window_in_days = 7
   enable_key_rotation     = true
   tags = local.tags
 }
+
 resource "aws_kms_alias" "msk_scram" {
   name          = "alias/${local.name}-msk-scram"
   target_key_id = aws_kms_key.msk_scram.key_id
@@ -314,9 +318,13 @@ resource "aws_secretsmanager_secret" "msk_scram" {
   recovery_window_in_days = 7
   tags = local.tags
 }
+
 resource "aws_secretsmanager_secret_version" "msk_scram" {
   secret_id = aws_secretsmanager_secret.msk_scram.id
-  secret_string = jsonencode({ username = "smartgrid_kafka", password = random_password.msk_scram.result })
+  secret_string = jsonencode({
+    username = "smartgrid_kafka"
+    password = random_password.msk_scram.result
+  })
 }
 resource "aws_msk_cluster" "smartgrid" {
   cluster_name           = "${local.name}-kafka"
@@ -346,7 +354,7 @@ resource "aws_msk_cluster" "smartgrid" {
     }
   }
   enhanced_monitoring = "DEFAULT"
-  tags = local.tags
+  tags       = local.tags
   depends_on = [aws_secretsmanager_secret_version.msk_scram]
 }
 resource "aws_msk_scram_secret_association" "smartgrid" {
@@ -361,6 +369,7 @@ resource "aws_secretsmanager_secret" "runtime" {
   recovery_window_in_days = 7
   tags = local.tags
 }
+
 resource "aws_secretsmanager_secret_version" "runtime" {
   secret_id = aws_secretsmanager_secret.runtime.id
   secret_string = jsonencode({
