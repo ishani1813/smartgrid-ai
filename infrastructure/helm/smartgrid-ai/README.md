@@ -87,3 +87,15 @@ AWS identity trust must be configured in the AWS account before deployment.
   one Kafka consumer group and should not be scaled without throughput and
   partition planning.
 - Helm lint/render and Kubernetes schema validation run in GitHub Actions.
+
+
+## Metrics and dashboards
+
+The backend exposes `/metrics` through
+`prometheus-fastapi-instrumentator`. The raw Kubernetes Service and Helm
+Service include Prometheus scrape annotations. A starter Prometheus/Grafana
+stack and SmartGrid API dashboard are provided under
+`infrastructure/kubernetes/monitoring/`. See the Kubernetes README for
+installation and secure access instructions. The included Prometheus data
+volume is ephemeral; configure persistent storage and alerting before
+production use.
