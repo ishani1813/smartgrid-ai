@@ -115,7 +115,7 @@ resource "aws_ecr_lifecycle_policy" "application" {
 }
 
 resource "aws_s3_bucket" "model_artifacts" {
-  bucket        = "${var.name_prefix}-${data.aws_caller_identity.current.account_id}-${data.aws_region.current.region}-${random_id.artifact_bucket_suffix.hex}-models"
+  bucket        = "${var.name_prefix}-${data.aws_caller_identity.current.account_id}-${data.aws_region.current.name}-${random_id.artifact_bucket_suffix.hex}-models"
   force_destroy = false
   tags          = local.tags
 }
