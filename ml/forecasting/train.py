@@ -64,6 +64,46 @@ def build_model(lookback: int, horizon: int):
     return model
 
 
+def publish_model_artifacts(model, metadata: dict, artifact_dir: str, region: str) -> tuple[str, str]:
+    """Atomically publish a complete model/metadata pair for serving workers.
+
+    The model is replaced first and metadata last. The serving process treats
+    metadata newer than the model as the publication-complete marker.
+    """
+    import tempfile
+
+    os.makedirs(artifact_dir, exist_ok=True)
+    model_path = os.path.join(artifact_dir, f"forecaster_{region}.keras")
+    meta_path = os.path.join(artifact_dir, f"forecaster_{region}.meta.json")
+
+    model_fd, temporary_model_path = tempfile.mkstemp(
+        prefix=f".forecaster_{region}.", suffix=".keras", dir=artifact_dir
+    )
+    os.close(model_fd)
+    os.unlink(temporary_model_path)
+    temporary_meta_path = None
+
+    try:
+        model.save(temporary_model_path)
+        os.replace(temporary_model_path, model_path)
+
+        meta_fd, temporary_meta_path = tempfile.mkstemp(
+            prefix=f".forecaster_{region}.", suffix=".meta.json", dir=artifact_dir
+        )
+        with os.fdopen(meta_fd, "w", encoding="utf-8") as meta_file:
+            json.dump(metadata, meta_file, indent=2)
+            meta_file.flush()
+            os.fsync(meta_file.fileno())
+        os.replace(temporary_meta_path, meta_path)
+        temporary_meta_path = None
+    finally:
+        for path in (temporary_model_path, temporary_meta_path):
+            if path and os.path.exists(path):
+                os.unlink(path)
+
+    return model_path, meta_path
+
+
 def load_history(input_csv: str | None, region: str) -> pd.DataFrame:
     if not input_csv:
         print(f"[train] using deterministic synthetic history for region='{region}'")
@@ -128,8 +168,6 @@ def main() -> None:
         epochs=args.epochs, batch_size=args.batch_size, verbose=2,
     )
 
-    model_path = os.path.join(ARTIFACT_DIR, f"forecaster_{args.region}.keras")
-    model.save(model_path)
     metadata = {
         "region": args.region,
         "lookback_hours": LOOKBACK_HOURS,
@@ -142,11 +180,11 @@ def main() -> None:
         "history_end": df["ts"].max().isoformat(),
         "source": "database" if args.input_csv else "synthetic",
     }
-    meta_path = os.path.join(ARTIFACT_DIR, f"forecaster_{args.region}.meta.json")
-    with open(meta_path, "w") as f:
-        json.dump(metadata, f, indent=2)
-    print(f"[train] saved model -> {model_path}")
-    print(f"[train] saved metadata -> {meta_path}")
+    model_path, meta_path = publish_model_artifacts(
+        model, metadata, ARTIFACT_DIR, args.region
+    )
+    print(f"[train] atomically published model -> {model_path}")
+    print(f"[train] atomically published metadata -> {meta_path}")
 
 
 if __name__ == "__main__":
