@@ -37,7 +37,7 @@ def generate_synthetic_history(hours: int = 24 * 90, seed: int = 7) -> pd.DataFr
     non-trivial, demonstrable pattern.
     """
     rng = np.random.default_rng(seed)
-    timestamps = pd.date_range(end=pd.Timestamp.now("UTC"), periods=hours, freq="h")
+    timestamps = pd.date_range(end=pd.Timestamp("2025-01-01 00:00:00", tz="UTC"), periods=hours, freq="h")
 
     hour_of_day = timestamps.hour.values
     day_of_week = timestamps.dayofweek.values
@@ -92,14 +92,30 @@ def main() -> None:
     df = generate_synthetic_history()
     values = df["load_mw"].values.astype("float32")
 
-    data_min, data_max = float(values.min()), float(values.max())
-    scaled = (values - data_min) / (data_max - data_min)
+    # Split the raw time series before fitting the scaler or creating windows.
+    # This prevents future validation values from influencing training
+    # preprocessing and ensures no training target crosses the temporal cutoff.
+    split = int(len(values) * 0.85)
+    train_values = values[:split]
+    data_min, data_max = float(train_values.min()), float(train_values.max())
+    span = data_max - data_min
+    if span <= 0:
+        raise ValueError("Training history must contain more than one distinct load value.")
 
-    X, y = make_windows(scaled, LOOKBACK_HOURS, HORIZON_HOURS)
-    X = X.reshape((*X.shape, 1))
-    split = int(len(X) * 0.85)
-    X_train, X_val = X[:split], X[split:]
-    y_train, y_val = y[:split], y[split:]
+    scaled = (values - data_min) / span
+    X_train, y_train = make_windows(
+        scaled[:split], LOOKBACK_HOURS, HORIZON_HOURS
+    )
+    # Validation inputs may use the immediately preceding training history,
+    # but every validation target begins at or after the cutoff.
+    validation_series = scaled[split - LOOKBACK_HOURS:]
+    X_val, y_val = make_windows(
+        validation_series, LOOKBACK_HOURS, HORIZON_HOURS
+    )
+    X_train = X_train.reshape((*X_train.shape, 1))
+    X_val = X_val.reshape((*X_val.shape, 1))
+    if not len(X_train) or not len(X_val):
+        raise ValueError("Not enough history to create train and validation windows.")
     print(f"[train] {len(X_train)} train windows, {len(X_val)} val windows")
 
     model = build_model(LOOKBACK_HOURS, HORIZON_HOURS)
