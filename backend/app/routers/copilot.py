@@ -94,8 +94,9 @@ def chat(request: CopilotRequest):
             status_code=503,
             detail=(
                 "Copilot is not configured: set GEMINI_API_KEY in the backend "
-                "environment to enable the LLM analyst. Grounding data is "
-                "available through the readings, alerts, and forecast APIs."
+                "environment to enable the LLM analyst. For raw measured data without "
+                "the LLM, use /api/readings/summary; additional grounding data "
+                "is available through the readings, alerts, and forecast APIs."
             ),
         )
 
