@@ -74,7 +74,7 @@ jobs:
           push: false
 
   helm-validation:
-    name: Helm lint and template validation
+    name: Helm and Kubernetes manifest validation
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -87,3 +87,17 @@ jobs:
         run: helm template smartgrid infrastructure/helm/smartgrid-ai -f infrastructure/helm/smartgrid-ai/values-dev.yaml --namespace smartgrid > /tmp/smartgrid-dev.yaml
       - name: Render production values
         run: helm template smartgrid infrastructure/helm/smartgrid-ai -f infrastructure/helm/smartgrid-ai/values-prod.yaml --namespace smartgrid > /tmp/smartgrid-prod.yaml
+      - name: Validate rendered Helm resources
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work ghcr.io/yannh/kubeconform:v0.6.7 \
+            -strict -summary /tmp/smartgrid-dev.yaml /tmp/smartgrid-prod.yaml
+      - name: Validate raw Kubernetes manifests
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work ghcr.io/yannh/kubeconform:v0.6.7 \
+            -strict -summary \
+            infrastructure/kubernetes/backend-deployment.yaml \
+            infrastructure/kubernetes/frontend-deployment.yaml \
+            infrastructure/kubernetes/db-writer-deployment.yaml \
+            infrastructure/kubernetes/ingress.yaml \
+            infrastructure/kubernetes/configmap.example.yaml \
+            infrastructure/kubernetes/model-artifacts-pvc.yaml
