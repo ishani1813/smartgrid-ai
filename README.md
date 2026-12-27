@@ -1,248 +1,231 @@
-# SmartGrid AI — Real-Time Energy Demand & Grid Optimization Platform
+# SmartGrid AI
 
 [![CI](https://github.com/ishani1813/smartgrid-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/ishani1813/smartgrid-ai/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-An end-to-end platform that ingests simulated smart-meter telemetry in real
-time, detects abnormal usage as it happens, forecasts electricity demand
-24 hours ahead with an LSTM, and lets an LLM-powered analyst copilot answer
-questions grounded in the live grid state.
+A full-stack smart-grid monitoring and forecasting application. The system ingests simulated smart-meter readings, processes them through Kafka, stores telemetry in PostgreSQL, detects unusual consumption, and serves demand forecasts through a FastAPI API and React dashboard.
 
-![Dashboard demo](docs/screenshots/demo.gif)
+The repository includes a local development stack and deployment assets for containerized and Kubernetes-based environments. AWS infrastructure is described and partially provisioned as Terraform code; it has **not** been deployed to an AWS account.
 
-<table>
-<tr>
-<td><img src="docs/screenshots/dashboard-copilot-1.png" alt="Dashboard, alerts, and a grounded copilot answer" width="450"/></td>
-<td><img src="docs/screenshots/dashboard-copilot-2.png" alt="Copilot honestly declining to answer beyond what the data supports" width="450"/></td>
-</tr>
-</table>
+## Overview
 
-The second Copilot exchange above is worth pointing out: asked "which region is the closest peak?", it declines to guess rather than hallucinate an answer, explaining exactly what data it does and doesn't have. That's the anti-hallucination grounding actually working, not just claimed.
+The local data path is:
 
-This repo is a **working vertical slice** of the full architecture below —
-every box in the diagram either runs locally via Docker Compose or has a
-documented, concrete path to its AWS production equivalent
-(`infrastructure/aws/README.md`).
+```text
+Meter simulator
+      |
+      v
+ Apache Kafka
+      |
+      v
+ Stream consumer -----> PostgreSQL <----- FastAPI
+      |                     |                |
+      |                     |                +---- REST API
+      |                     |                +---- Forecast service
+      |                     |                +---- Grid copilot
+      |                     |
+      +-- rolling z-score   +---- React dashboard
+          alerting
 
-```
-SMART METERS (simulated)
-        │
-        ▼
-   APACHE KAFKA  ──────────────► AWS S3 data lake (prod; see infra docs)
-        │                               │
-        ▼                               ▼
-  Stream consumer                   AIRFLOW (daily DAG)
-  (online z-score alerts)          clean → score anomalies → retrain
-        │                               │
-        ▼                               ▼
-   PostgreSQL  ◄─────────────── TensorFlow LSTM forecaster
-        │                               │
-        └───────────────┬───────────────┘
-                         ▼
-                  FastAPI backend
-             /readings /forecast /alerts
-                         │
-              ┌──────────┼──────────┐
-              ▼          ▼          ▼
-        React dashboard  Power BI   LLM Copilot (Gemini)
+Airflow DAGs support scheduled data preparation, anomaly scoring,
+and model retraining. Model artifacts can be published to and retrieved
+from S3 when the corresponding AWS settings and permissions are configured.
 ```
 
-## What's real vs. what's a documented design
+## Capabilities
 
-| Layer | Status |
+- **Streaming ingestion:** simulated smart-meter readings are published to Kafka and persisted to PostgreSQL by a consumer.
+- **Online alerting:** a rolling z-score check flags sharp consumption changes in the streaming path.
+- **Demand forecasting:** an LSTM forecasting pipeline includes chronological train/validation handling and a seasonal baseline fallback.
+- **Batch anomaly detection:** an IsolationForest detector supports offline evaluation and scheduled scoring.
+- **API:** FastAPI exposes readings, forecast, alert, health, and copilot endpoints.
+- **Dashboard:** a responsive React interface presents consumption, regional activity, forecasts, and alerts.
+- **Copilot:** an optional Gemini-backed assistant receives application data as context; configure an API key to enable model requests.
+- **Model operations:** Airflow DAGs support retraining, and S3 integration supports versioned model-artifact distribution.
+- **Observability:** Prometheus metrics and Kubernetes monitoring resources are included.
+- **Deployment:** Docker Compose, Kubernetes manifests, a Helm chart, and Terraform AWS foundation are maintained in the repository.
+
+## Implementation status
+
+The distinction between implemented code, local execution, and cloud deployment is important.
+
+| Component | Status |
 |---|---|
-| Kafka producer/consumer, Postgres, FastAPI, React dashboard | **Runs locally**, `docker compose up` |
-| TensorFlow LSTM forecaster | **Actually trained** — not checked into git (`.keras` binaries are gitignored by design), regenerate it with `ml/forecasting/train.py`; see [Results](#results) below for real held-out numbers |
-| IsolationForest batch anomaly detector | **Implemented + unit tested**, run manually or via the Airflow DAG — see [Results](#results) |
-| LLM copilot | **Fully wired**, needs your own `GEMINI_API_KEY` to actually call the model (free tier: https://aistudio.google.com/apikey) |
-| Airflow orchestration | DAG is written and correct (`airflow/dags/`); not included as a service in `docker-compose.yml` since a full Airflow stack is heavy for local dev — see `airflow/README.md` to run it |
-| AWS (MSK, RDS, EKS, MWAA, S3) | **Design doc**, not deployed — `infrastructure/aws/README.md` |
-| Power BI | **Spec**, not a `.pbix` file (binary + credentials don't belong in a repo) — `powerbi/dashboards/README.md` |
-| Kubernetes manifests | Written and ready to `kubectl apply` against a real cluster, not applied here |
+| FastAPI backend and React dashboard | Implemented; run locally with Docker Compose |
+| Kafka producer/consumer and PostgreSQL persistence | Implemented; exercised by the local Compose stack |
+| LSTM training and forecast evaluation | Implemented; train artifacts locally before using the trained model |
+| IsolationForest anomaly detector | Implemented with evaluation scripts and tests |
+| Airflow retraining DAGs | Implemented; Airflow is a separate deployment and is not started by the default Compose stack |
+| Gemini copilot | Implemented; requires a user-provided API key |
+| S3 model artifact integration | Implemented in application/orchestration code; requires AWS bucket and IAM configuration |
+| Kubernetes manifests and Helm chart | Deployment definitions are included; they have not been applied to a live cluster as part of this repository's CI |
+| Prometheus/Grafana resources | Configuration is included; a running monitoring environment requires deployment and configuration |
+| Terraform AWS foundation | Defines networking, EKS, ECR, and model-artifact storage resources; not applied to AWS |
+| Power BI | Dashboard integration is documented as a specification; a Power BI report file is not included |
 
-Being upfront about this split is deliberate — it's the honest story for a
-portfolio project: a real, running core, with the rest of the stack
-designed to the same standard rather than faked.
+## Technology stack
 
-## Live demo
+| Area | Technologies |
+|---|---|
+| Backend | Python, FastAPI, SQLAlchemy |
+| Frontend | React, Vite, JavaScript |
+| Streaming | Apache Kafka, Zookeeper |
+| Database | PostgreSQL |
+| Machine learning | TensorFlow/Keras, scikit-learn |
+| Orchestration | Apache Airflow |
+| Containers | Docker, Docker Compose |
+| Platform | Kubernetes, Helm |
+| Infrastructure as code | Terraform, AWS provider |
+| Cloud integrations | Amazon EKS, ECR, S3, IAM |
+| Observability | Prometheus, Grafana |
+| CI | GitHub Actions |
 
-[Deploy your own copy on Render](https://render.com/deploy?repo=https://github.com/ishani1813/smartgrid-ai)
-using `render.yaml` (free tier, no credit card).
+## Run locally
 
-**One thing the hosted demo fakes, on purpose:** the real pipeline
-(`kafka/producers/meter_simulator.py` -> Kafka -> `kafka/consumers/db_writer.py`)
-needs Kafka and Zookeeper running continuously, which no free host
-supports (they sleep idle services; a sleeping consumer stalls the
-stream). The hosted demo instead runs `backend/app/demo_seed.py` -- the
-exact same load-curve simulation and rolling z-score alerting math as the
-real pipeline, as a background thread that writes straight to Postgres
-instead of through Kafka. Set `DEMO_MODE=true` to enable it; local
-`docker compose up` doesn't set this, so local dev still exercises the
-real Kafka path. Everything downstream of the data layer -- the LSTM
-forecaster, the IsolationForest detector, every FastAPI route, the
-copilot -- is identical code in both places.
+### Prerequisites
 
-## Quick start (local)
+- Docker Engine
+- Docker Compose plugin
+- Git
 
-Requires Docker and Docker Compose.
+### Start the application
 
 ```bash
+git clone https://github.com/ishani1813/smartgrid-ai.git
+cd smartgrid-ai
 cp .env.example .env
-# Optionally set GEMINI_API_KEY in .env to enable the copilot
+```
 
-# Train the forecaster first -- forecaster_central.keras is gitignored
-# (binaries don't belong in git), so without this step the API falls
-# back to a naive seasonal forecast instead of the trained LSTM.
-# Runs in a throwaway container so it works regardless of your host
-# Python version -- TensorFlow doesn't support the newest CPython yet.
-docker run --rm -v "$(pwd)/ml/forecasting:/app" -w /app python:3.11-slim \
+Add a `GEMINI_API_KEY` to `.env` only if you want to use the copilot. The application can be run without it.
+
+The forecasting model artifact is intentionally not committed to Git. To train the central-region model before starting the stack:
+
+```bash
+docker run --rm \
+  -v "$(pwd)/ml/forecasting:/app" \
+  -w /app \
+  python:3.11-slim \
   bash -c "pip install -r requirements.txt && python train.py --region central --epochs 15"
+```
 
+Start the services:
+
+```bash
 docker compose up --build
 ```
 
-- Dashboard: http://localhost:5173
-- API docs (Swagger): http://localhost:8010/docs
-- Postgres: `localhost:5433` (`smartgrid` / `smartgrid`)
+The main local endpoints are:
 
-What happens on startup:
-1. Kafka + ZooKeeper come up.
-2. `meter-simulator` starts streaming 25 synthetic meters into the
-   `smart-meter-readings` topic.
-3. `db-writer` consumes the stream, persists readings to Postgres, and
-   flags obvious spikes in real time via a rolling z-score.
-4. `backend` serves the API. If you ran the training step above, it loads
-   the trained forecasting model from `ml/forecasting/artifacts/` (mounted
-   as a volume); otherwise it transparently falls back to a naive seasonal
-   forecast so the API never 500s.
-5. `frontend` polls the API every 5s and renders the control-room dashboard.
+| Service | Address |
+|---|---|
+| Web dashboard | http://localhost:5173 |
+| API | http://localhost:8010 |
+| Interactive API documentation | http://localhost:8010/docs |
+| PostgreSQL | localhost:5433 |
 
-Give it a minute or two after startup for enough readings to accumulate
-before the live chart looks interesting.
+Allow a short period for the meter simulator to publish readings and for the consumer to populate the database.
 
-## Retraining the forecasting model
+### Hosted demo mode
+
+The repository also includes a Render deployment definition in `render.yaml`. The hosted demo uses `DEMO_MODE=true` to generate sample readings directly for the application database. This avoids relying on continuously running Kafka and Zookeeper services on a free hosting tier. The default local Compose workflow uses the Kafka ingestion path instead.
+
+## Model training and evaluation
+
+Train the forecasting model:
 
 ```bash
 cd ml/forecasting
-pip install -r requirements.txt   # numpy, pandas, tensorflow-cpu
+pip install -r requirements.txt
 python train.py --region central --epochs 15
-```
-
-> **Python version note:** TensorFlow doesn't ship wheels for the newest
-> CPython yet (as of this writing, 3.13 is the latest it officially
-> supports) — `pip install -r requirements.txt` will fail with "no
-> matching distribution" on Python 3.14+. Rather than juggling a second
-> Python install on your host, run this same step inside a throwaway
-> container instead (from the repo root, not `ml/forecasting/`):
-> ```bash
-> docker run --rm -v "$(pwd)/ml/forecasting:/app" -w /app python:3.11-slim \
->   bash -c "pip install -r requirements.txt && python train.py --region central --epochs 15"
-> ```
-> The bind mount means `artifacts/forecaster_central.keras` lands on your
-> host filesystem exactly like a normal local run — `docker-compose.yml`
-> already expects it there. Same fix applies to `eval_forecast.py`.
-
-This regenerates `forecaster_central.keras` from a synthetic 90-day hourly
-history with realistic daily/weekly seasonality. In production, Airflow
-runs this same script nightly against real aggregated consumption instead
-of the synthetic generator (see the DAG in `airflow/dags/`).
-
-Then check how well it actually did:
-
-```bash
 python eval_forecast.py --region central
 ```
 
-## Running the tests
+Evaluate the anomaly detector:
 
 ```bash
-pip install -r tests/requirements.txt -r ml/anomaly_detection/requirements.txt
-cd backend && pip install -r requirements.txt && cd ..
+pip install -r ml/anomaly_detection/requirements.txt
+python ml/anomaly_detection/eval_anomaly.py
+```
+
+The forecasting requirements currently target Python versions supported by the TensorFlow release in use. If your host Python version is unsupported, run the training command in a compatible Python container as shown in the local setup section.
+
+## Tests and validation
+
+Install the test and backend dependencies, then run the test suite:
+
+```bash
+pip install -r tests/requirements.txt
+pip install -r ml/anomaly_detection/requirements.txt
+pip install -r backend/requirements.txt
 pytest tests/ -v
 ```
 
-Covers the IsolationForest anomaly detector (catches injected outliers,
-degrades gracefully on tiny regions) and the forecaster's fallback path
-(naive seasonal forecast when no trained model is present, so the API never
-500s even before the first training run).
+The GitHub Actions workflow also validates the Compose configuration, builds application images, and runs the repository's configured checks, including Terraform formatting and validation.
 
-## Results
+## Deployment resources
 
-Numbers below are measured, not estimated -- reproduce them yourself with
-`python ml/forecasting/eval_forecast.py` and
-`python ml/anomaly_detection/eval_anomaly.py`. All figures are on the
-synthetic benchmark data this repo ships with (see the "what's real" table
-above); they describe model behavior, not a production deployment.
+Deployment assets are organized under `infrastructure/`:
 
-**LSTM forecaster** (`ml/forecasting/train.py`, 15 epochs, 168h lookback ->
-24h horizon, 1,673 train / 296 held-out validation windows over a 90-day
-synthetic series):
-
-| Model | MAE | MAPE | RMSE |
-|---|---|---|---|
-| LSTM (trained) | 8.22 MW | 8.96% | 10.53 MW |
-| Naive seasonal baseline | 53.00 MW | 63.18% | 65.17 MW |
-
-**84.5% lower MAE than the naive seasonal fallback** on held-out windows.
-
-**Anomaly detector** (`ml/anomaly_detection/detector.py`, IsolationForest,
-`contamination=0.01`), evaluated against a synthetic anomaly rate matched
-to that contamination setting:
-
-| Metric | Value |
+| Path | Purpose |
 |---|---|
-| Precision | 0.91 |
-| Recall | 0.95 |
-| F1 | 0.93 |
+| `infrastructure/docker/` | Docker-related configuration, including PostgreSQL initialization |
+| `infrastructure/kubernetes/` | Kubernetes Deployments, Services, autoscaling, ingress, and monitoring resources |
+| `infrastructure/helm/smartgrid-ai/` | Parameterized Helm chart with development and production values |
+| `infrastructure/terraform/` | Terraform AWS foundation for networking, EKS, ECR, and S3 model artifacts |
+| `infrastructure/aws/` | AWS architecture and operational notes |
 
-Recall drops sharply if the true anomaly rate exceeds the configured
-`contamination` -- e.g. at a 3% injected rate against the same 1% setting,
-recall falls to ~0.35 because the model is capped at flagging its top 1%
-as anomalies regardless of how many true anomalies exist. Worth tuning
-`contamination` to your actual expected anomaly rate rather than leaving
-the default, and worth mentioning in an interview as a known limitation
-you understand rather than one you missed.
+Read the relevant deployment guide before applying resources:
 
-## Project structure
+- [Kubernetes deployment](infrastructure/kubernetes/README.md)
+- [Helm chart and values](infrastructure/helm/smartgrid-ai/README.md)
+- [Terraform AWS foundation](infrastructure/terraform/README.md)
+- [AWS architecture notes](infrastructure/aws/README.md)
 
+Terraform commands (from the Terraform directory):
+
+```bash
+cd infrastructure/terraform
+cp terraform.tfvars.example terraform.tfvars
+terraform init
+terraform fmt -check
+terraform validate
+terraform plan
 ```
+
+Review the plan, region, CIDR ranges, access configuration, and expected AWS costs before considering `terraform apply`. The example variables are starting points, not production credentials or a production-ready state backend. Configure encrypted remote state and locking before team or production use.
+
+## Repository layout
+
+```text
 smartgrid-ai/
-├── kafka/
-│   ├── producers/          # smart meter simulator -> Kafka
-│   └── consumers/          # Kafka -> Postgres + inline anomaly flagging
-├── backend/                # FastAPI: readings, forecast, alerts, copilot
-│   └── app/
-│       ├── routers/
-│       └── ml/             # forecaster loader (trained LSTM + fallback)
-├── ml/
-│   ├── forecasting/        # LSTM training + eval_forecast.py (accuracy vs. naive)
-│   └── anomaly_detection/  # IsolationForest scorer + eval_anomaly.py (precision/recall)
-├── airflow/dags/           # daily retrain/clean/score pipeline
-├── llm/prompts/            # copilot system prompt
-├── frontend/                # React + Vite control-room dashboard
+├── airflow/                 # Scheduled model and data workflows
+├── backend/                 # FastAPI application and service logic
+├── frontend/                # React dashboard
 ├── infrastructure/
-│   ├── docker/postgres/    # schema (init.sql)
-│   ├── kubernetes/         # Deployment/Service/HPA/Ingress manifests
-│   └── aws/                # production architecture design doc
-├── powerbi/dashboards/     # BI report spec (data sources, refresh cadence)
-├── tests/
-└── docker-compose.yml
+│   ├── aws/                 # Cloud architecture documentation
+│   ├── docker/              # Container support files
+│   ├── helm/                # Helm chart
+│   ├── kubernetes/          # Kubernetes manifests
+│   └── terraform/           # AWS infrastructure as code
+├── kafka/                   # Meter producer and stream consumer
+├── llm/                     # Copilot prompts and configuration
+├── ml/
+│   ├── anomaly_detection/   # Batch anomaly detection and evaluation
+│   └── forecasting/        # LSTM training and forecast evaluation
+├── powerbi/                 # BI integration specification
+├── tests/                   # Automated tests
+├── docker-compose.yml
+└── render.yaml
 ```
 
-## Design notes worth calling out in an interview
+## Engineering notes
 
-- **Two-tier anomaly detection**: a cheap single-feature rolling z-score
-  runs inline on the Kafka stream for sub-second alerting
-  (`kafka/consumers/db_writer.py`), while a heavier, multivariate
-  IsolationForest (`ml/anomaly_detection/detector.py`) runs in Airflow
-  batch pass to catch subtler anomalies the online check would miss. This
-  is a standard streaming-vs-batch tradeoff, not an oversight.
-- **Graceful degradation**: the forecast endpoint never fails — if no
-  trained model is present, it falls back to a seasonal-naive forecast
-  (`backend/app/ml/forecaster.py`), so the API and dashboard stay usable
-  through a fresh deploy or before the first training run completes.
-- **LLM copilot is grounded, not generative-only**: every chat request
-  pulls live region totals, active alerts, and the current forecast from
-  Postgres and injects them into the prompt, with an explicit system-prompt
-  instruction not to state numbers absent from that snapshot
-  (`llm/prompts/copilot_system_prompt.txt`).
+- **Streaming and batch detection serve different purposes.** The consumer applies a lightweight rolling z-score check during ingestion. The IsolationForest pipeline is intended for a separate batch analysis workflow.
+- **Forecast availability does not depend on a trained artifact being present.** The forecasting service has a seasonal fallback so the API can still return a forecast before a model has been trained or distributed.
+- **Model evaluation uses chronological data splits.** Forecast preprocessing is fitted on training data rather than the held-out period, reducing temporal leakage.
+- **Kafka persistence and offset handling are coordinated.** Consumer offsets are committed after the database transaction succeeds. This provides at-least-once processing; downstream writes should account for possible replay after a failure.
+- **Cloud resources are not implied by infrastructure code.** Terraform, Kubernetes, and Helm files describe deployment configurations. They only create or change resources when an operator applies them to a configured environment.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
