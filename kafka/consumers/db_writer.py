@@ -28,6 +28,53 @@ BATCH_SIZE = 20
 BATCH_FLUSH_SECONDS = 2.0
 
 
+def kafka_connection_options() -> dict:
+    """Build kafka-python security options from environment configuration.
+
+    PLAINTEXT remains the local Compose default. Production deployments can
+    use TLS or SASL_SSL with PLAIN/SCRAM credentials supplied as a Secret.
+    """
+    protocol = os.getenv("KAFKA_SECURITY_PROTOCOL", "PLAINTEXT").upper()
+    allowed = {"PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL"}
+    if protocol not in allowed:
+        raise ValueError(f"Unsupported KAFKA_SECURITY_PROTOCOL: {protocol}")
+
+    options = {"security_protocol": protocol}
+    if protocol in {"SSL", "SASL_SSL"}:
+        ca_file = os.getenv("KAFKA_SSL_CA_LOCATION")
+        cert_file = os.getenv("KAFKA_SSL_CERT_LOCATION")
+        key_file = os.getenv("KAFKA_SSL_KEY_LOCATION")
+        if ca_file:
+            options["ssl_cafile"] = ca_file
+        if cert_file:
+            options["ssl_certfile"] = cert_file
+        if key_file:
+            options["ssl_keyfile"] = key_file
+        key_password = os.getenv("KAFKA_SSL_KEY_PASSWORD")
+        if key_password:
+            options["ssl_password"] = key_password
+
+    if protocol in {"SASL_PLAINTEXT", "SASL_SSL"}:
+        mechanism = os.getenv("KAFKA_SASL_MECHANISM", "SCRAM-SHA-512").upper()
+        if mechanism not in {"PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"}:
+            raise ValueError(
+                "KAFKA_SASL_MECHANISM must be PLAIN, SCRAM-SHA-256, or SCRAM-SHA-512"
+            )
+        username = os.getenv("KAFKA_SASL_USERNAME")
+        password = os.getenv("KAFKA_SASL_PASSWORD")
+        if not username or not password:
+            raise ValueError(
+                "KAFKA_SASL_USERNAME and KAFKA_SASL_PASSWORD are required "
+                "when SASL is enabled"
+            )
+        options.update(
+            sasl_mechanism=mechanism,
+            sasl_plain_username=username,
+            sasl_plain_password=password,
+        )
+    return options
+
+
 def connect_db(retries: int = 30, delay: float = 2.0):
     for attempt in range(retries):
         try:
@@ -39,6 +86,7 @@ def connect_db(retries: int = 30, delay: float = 2.0):
 
 
 def build_consumer(retries: int = 30, delay: float = 2.0) -> KafkaConsumer:
+    connection_options = kafka_connection_options()
     for attempt in range(retries):
         try:
             return KafkaConsumer(
@@ -50,6 +98,7 @@ def build_consumer(retries: int = 30, delay: float = 2.0) -> KafkaConsumer:
                 enable_auto_commit=False,
                 group_id="db-writer",
                 max_poll_records=BATCH_SIZE,
+                **connection_options,
             )
         except Exception as exc:  # noqa: BLE001 - broker may still be starting
             print(f"[db-writer] Kafka not ready ({exc}); retry {attempt + 1}/{retries}")
