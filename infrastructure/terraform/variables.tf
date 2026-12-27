@@ -19,7 +19,7 @@ variable "environment" {
 variable "cluster_version" {
   description = "EKS Kubernetes version supported in the selected region."
   type        = string
-  default     = "1.36"
+  default     = "1.37"
 }
 
 variable "node_instance_types" {
