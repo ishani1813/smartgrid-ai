@@ -429,6 +429,54 @@ resource "aws_msk_scram_secret_association" "smartgrid" {
   secret_arn_list = [aws_secretsmanager_secret.msk_scram.arn]
 }
 
+# External Secrets Operator reads only this application's runtime secret.
+data "aws_iam_policy_document" "external_secrets_assume_role" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [module.eks.oidc_provider_arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${module.eks.oidc_provider}:sub"
+      values   = ["system:serviceaccount:external-secrets:external-secrets"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${module.eks.oidc_provider}:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "external_secrets" {
+  name               = "${local.name}-external-secrets"
+  assume_role_policy = data.aws_iam_policy_document.external_secrets_assume_role.json
+  tags               = local.tags
+}
+
+resource "aws_iam_role_policy" "external_secrets_runtime_read" {
+  name = "${local.name}-runtime-secret-read"
+  role = aws_iam_role.external_secrets.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:GetSecretValue"
+      ]
+      Resource = aws_secretsmanager_secret.runtime.arn
+    }]
+  })
+}
+
 # ExternalSecret runtime payload consumed by both existing workloads.
 resource "aws_secretsmanager_secret" "runtime" {
   name                    = "${local.name}/runtime"
