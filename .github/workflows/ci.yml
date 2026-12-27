@@ -121,6 +121,11 @@ jobs:
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.9.8
+      - name: Diagnose Terraform formatter output
+        run: |
+          cp -R infrastructure/terraform "$RUNNER_TEMP/terraform-format"
+          terraform fmt -recursive "$RUNNER_TEMP/terraform-format"
+          diff -u infrastructure/terraform/main.tf "$RUNNER_TEMP/terraform-format/main.tf" || true
       - name: Check Terraform formatting
         run: terraform fmt -check -recursive infrastructure/terraform
       - name: Initialize Terraform modules and providers
