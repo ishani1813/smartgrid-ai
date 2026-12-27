@@ -77,6 +77,18 @@ data:
       ]
     }
 ---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: grafana-data
+  namespace: monitoring
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -125,6 +137,8 @@ spec:
             - name: dashboard
               mountPath: /var/lib/grafana/dashboards
               readOnly: true
+            - name: data
+              mountPath: /var/lib/grafana
       volumes:
         - name: datasources
           configMap:
@@ -135,6 +149,9 @@ spec:
         - name: dashboard
           configMap:
             name: smartgrid-dashboard
+        - name: data
+          persistentVolumeClaim:
+            claimName: grafana-data
 ---
 apiVersion: v1
 kind: Service
