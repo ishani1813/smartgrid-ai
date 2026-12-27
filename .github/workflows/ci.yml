@@ -112,3 +112,18 @@ jobs:
             infrastructure/kubernetes/model-artifacts-pvc.yaml \
             infrastructure/kubernetes/monitoring/prometheus.yaml \
             infrastructure/kubernetes/monitoring/grafana.yaml
+
+  terraform-validation:
+    name: Terraform format and validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive infrastructure/terraform
+      - name: Initialize Terraform modules and providers
+        run: terraform -chdir=infrastructure/terraform init -backend=false -input=false
+      - name: Validate Terraform configuration
+        run: terraform -chdir=infrastructure/terraform validate
