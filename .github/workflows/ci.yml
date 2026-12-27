@@ -162,7 +162,7 @@ jobs:
         with:
           terraform_version: 1.9.8
       - name: Check Terraform formatting
-        run: terraform fmt -check -recursive infrastructure/terraform
+        run: terraform fmt -check -diff -recursive infrastructure/terraform
       - name: Initialize Terraform modules and providers
         run: terraform -chdir=infrastructure/terraform init -backend=false -input=false
       - name: Validate Terraform configuration
