@@ -285,7 +285,12 @@ resource "aws_security_group" "msk" {
     protocol        = "tcp"
     security_groups = [module.eks.node_security_group_id]
   }
-  egress { from_port = 0, to_port = 0, protocol = "-1", cidr_blocks = ["0.0.0.0/0"] }
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
   tags = local.tags
 }
 resource "aws_kms_key" "msk_scram" {
