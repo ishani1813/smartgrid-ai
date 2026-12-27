@@ -73,5 +73,5 @@ def readiness():
 
 @app.get("/api/health")
 def health():
-    # Keep the original endpoint for existing deployments and external checks.
-    return liveness()
+    # Preserve the original response contract for existing clients and tests.
+    return {"status": "ok", "service": "smartgrid-ai-backend"}
