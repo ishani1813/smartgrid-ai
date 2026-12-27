@@ -229,7 +229,12 @@ resource "aws_security_group" "postgres" {
     protocol        = "tcp"
     security_groups = [module.eks.node_security_group_id]
   }
-  egress { from_port = 0, to_port = 0, protocol = "-1", cidr_blocks = ["0.0.0.0/0"] }
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
   tags = local.tags
 }
 resource "aws_db_subnet_group" "postgres" {
@@ -237,7 +242,10 @@ resource "aws_db_subnet_group" "postgres" {
   subnet_ids = module.vpc.private_subnets
   tags       = local.tags
 }
-resource "random_password" "postgres" { length = 32, special = false }
+resource "random_password" "postgres" {
+  length  = 32
+  special = false
+}
 resource "aws_db_instance" "postgres" {
   identifier                  = "${local.name}-postgres"
   engine                      = "postgres"
@@ -290,7 +298,10 @@ resource "aws_kms_alias" "msk_scram" {
   name          = "alias/${local.name}-msk-scram"
   target_key_id = aws_kms_key.msk_scram.key_id
 }
-resource "random_password" "msk_scram" { length = 32, special = false }
+resource "random_password" "msk_scram" {
+  length  = 32
+  special = false
+}
 resource "aws_secretsmanager_secret" "msk_scram" {
   name                    = "AmazonMSK_${local.name}-scram"
   description             = "MSK SCRAM-SHA-512 credentials."
@@ -310,10 +321,25 @@ resource "aws_msk_cluster" "smartgrid" {
     instance_type   = var.msk_instance_type
     client_subnets  = slice(module.vpc.private_subnets, 0, 2)
     security_groups = [aws_security_group.msk.id]
-    storage_info { ebs_storage_info { volume_size = var.msk_broker_storage_gib } }
+    storage_info {
+      ebs_storage_info {
+        volume_size = var.msk_broker_storage_gib
+      }
+    }
   }
-  client_authentication { sasl { scram { enabled = true } } }
-  encryption_info { encryption_in_transit { client_broker = "TLS", in_cluster = true } }
+  client_authentication {
+    sasl {
+      scram {
+        enabled = true
+      }
+    }
+  }
+  encryption_info {
+    encryption_in_transit {
+      client_broker = "TLS"
+      in_cluster    = true
+    }
+  }
   enhanced_monitoring = "DEFAULT"
   tags = local.tags
   depends_on = [aws_secretsmanager_secret_version.msk_scram]
