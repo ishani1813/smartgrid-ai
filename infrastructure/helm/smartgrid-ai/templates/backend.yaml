@@ -1,7 +1,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: smartgrid-backend
+  name: {{ include "smartgrid-ai.fullname" . }}-backend
   labels:
     {{- include "smartgrid-ai.labels" . | nindent 4 }}
     app.kubernetes.io/component: backend
