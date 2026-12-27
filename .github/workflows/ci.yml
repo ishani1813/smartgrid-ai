@@ -26,23 +26,19 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
       - name: Apply database schema
         run: psql "postgresql://smartgrid:smartgrid@localhost:5432/smartgrid" -f infrastructure/docker/postgres/init.sql
         env:
           PGPASSWORD: smartgrid
-
       - name: Install test dependencies
         run: |
           pip install -r tests/requirements.txt -r ml/anomaly_detection/requirements.txt
           pip install pydantic==2.7.4 pydantic-settings==2.3.3 \
                       fastapi==0.111.0 uvicorn==0.30.1 psycopg2-binary==2.9.9 \
                       httpx==0.27.2 python-multipart
-
       - name: Run tests
         env:
           DATABASE_URL: postgresql://smartgrid:smartgrid@localhost:5432/smartgrid
@@ -76,3 +72,18 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           push: false
+
+  helm-validation:
+    name: Helm lint and template validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Lint chart
+        run: helm lint infrastructure/helm/smartgrid-ai
+      - name: Render development values
+        run: helm template smartgrid infrastructure/helm/smartgrid-ai -f infrastructure/helm/smartgrid-ai/values-dev.yaml --namespace smartgrid > /tmp/smartgrid-dev.yaml
+      - name: Render production values
+        run: helm template smartgrid infrastructure/helm/smartgrid-ai -f infrastructure/helm/smartgrid-ai/values-prod.yaml --namespace smartgrid > /tmp/smartgrid-prod.yaml
