@@ -10,6 +10,11 @@ class Settings(BaseSettings):
     model_artifacts_dir: str = os.getenv("MODEL_ARTIFACTS_DIR", "/app/model_artifacts")
     default_region: str = "central"
     demo_mode: bool = os.getenv("DEMO_MODE", "false").lower() == "true"
+    cors_origins: str = os.getenv("CORS_ORIGINS", "http://localhost:5173")
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
 
 settings = Settings()
