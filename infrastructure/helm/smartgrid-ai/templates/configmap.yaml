@@ -1,3 +1,4 @@
+{{- include "smartgrid-ai.validateProductionValues" . -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
