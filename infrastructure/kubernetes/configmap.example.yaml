@@ -7,5 +7,7 @@ metadata:
 data:
   KAFKA_BOOTSTRAP_SERVERS: "your-msk-bootstrap:9092"
   MODEL_ARTIFACTS_DIR: "/app/model_artifacts"
+  MODEL_ARTIFACTS_S3_BUCKET: ""
+  MODEL_ARTIFACTS_S3_PREFIX: "smartgrid/model-artifacts"
   CORS_ORIGINS: "https://app.smartgrid.example.com"
   DEMO_MODE: "false"
