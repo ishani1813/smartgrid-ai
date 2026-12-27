@@ -45,6 +45,14 @@ jobs:
           PYTHONPATH: backend
         run: pytest tests/ -v
 
+  compose-validation:
+    name: Docker Compose configuration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
+
   docker-build:
     name: Build ${{ matrix.name }} image
     runs-on: ubuntu-latest
