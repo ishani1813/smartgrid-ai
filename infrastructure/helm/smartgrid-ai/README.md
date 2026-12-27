@@ -12,11 +12,11 @@ model-artifact PVC.
 - A pre-created Kubernetes Secret named `smartgrid-secrets` by default,
   containing `DATABASE_URL`, optional `GEMINI_API_KEY`, and Kafka SASL
   credentials when SASL is enabled.
-- A reachable Kafka broker. The consumer supports PLAINTEXT, SSL,
-  SASL_PLAINTEXT, and SASL_SSL using kafka-python. For authenticated brokers,
-  prefer SASL_SSL with SCRAM-SHA-256 or SCRAM-SHA-512.
-- PostgreSQL and Kafka endpoints supplied by managed services for production.
-  This chart deliberately does not install stateful databases or Kafka brokers.
+- A reachable Kafka broker. The producer and consumer support PLAINTEXT, SSL,
+  SASL_PLAINTEXT, and SASL_SSL using kafka-python. Terraform provisions MSK
+  with SASL_SSL and SCRAM-SHA-512 on port 9096.
+- Private RDS PostgreSQL and Amazon MSK endpoints supplied by Terraform. This
+  chart consumes the managed services; it does not install databases or brokers.
 - AWS Load Balancer Controller when using the ALB Ingress.
 
 ## Kafka security configuration
@@ -40,8 +40,8 @@ mutual TLS, also set `KAFKA_SSL_CERT_LOCATION` and
 Never put credentials or private keys in Helm values or ConfigMaps.
 
 Supported SASL mechanisms are PLAIN, SCRAM-SHA-256, and SCRAM-SHA-512.
-Amazon MSK IAM is not implemented by kafka-python's built-in mechanisms;
-use a compatible IAM-authenticated Kafka client before enabling MSK IAM.
+Terraform configures MSK for SCRAM-SHA-512 over TLS, not MSK IAM. MSK IAM
+is not implemented by kafka-python's built-in mechanisms.
 The standalone meter simulator accepts the same environment variables.
 
 ## Publish and deploy a release
@@ -135,7 +135,8 @@ privilege `secretsmanager:GetSecretValue` access to the selected secret.
 
 Store a JSON object at the configured remote key with at least
 `DATABASE_URL`; include `GEMINI_API_KEY` and Kafka SASL credentials only
-when required. Do not place secret values in Helm values or Git.
+when required. Terraform outputs `runtime_secret_arn` for the generated
+runtime secret containing the database URL and MSK SCRAM credentials. Do not place secret values in Helm values or Git.
 
 Example production override:
 
