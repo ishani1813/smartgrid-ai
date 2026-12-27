@@ -1,21 +1,29 @@
 # SmartGrid AI Helm chart
 
 This chart deploys the backend API, static frontend, Kafka-to-PostgreSQL
-consumer, Services, optional ALB Ingress, backend HPA, and optional shared
+consumer, Services, optional AWS ALB Ingress, backend HPA, and optional
 model-artifact PVC.
 
 ## Prerequisites
 
-- Kubernetes 1.27+
-- Helm 3.12+
-- Container images pushed to a registry reachable by the cluster
+- Kubernetes 1.27+ and Helm 3.12+.
+- Backend, frontend, and Kafka-consumer images pushed to a registry reachable
+  by the cluster. Override the example image repositories and tags for your
+  registry; use immutable release tags rather than `latest` in production.
 - A pre-created Kubernetes Secret named `smartgrid-secrets` by default,
-  containing at least `DATABASE_URL` and optionally `GEMINI_API_KEY`.
-  The db-writer also reads `DATABASE_URL` and `KAFKA_BOOTSTRAP_SERVERS`
-  from that Secret/ConfigMap.
+  containing `DATABASE_URL` and optionally `GEMINI_API_KEY`.
+- A reachable Kafka broker. Its address is supplied as the non-secret
+  `KAFKA_BOOTSTRAP_SERVERS` ConfigMap value. Configure SASL credentials in
+  the Secret if the Kafka cluster requires authentication; the current
+  consumer implementation must also be configured for the matching auth mode.
 - PostgreSQL and Kafka endpoints supplied by managed services for production.
   This chart deliberately does not install stateful databases or Kafka brokers.
 - AWS Load Balancer Controller when using the ALB Ingress.
+
+The `values-dev.yaml` file is a values overlay, not a complete local
+dependency stack. It assumes that a reachable PostgreSQL database and Kafka
+broker already exist in the target namespace/network. For a laptop workflow,
+use the repository's Docker Compose setup instead.
 
 ## Install
 
@@ -35,22 +43,30 @@ Do not put credentials in values files or command history. Create the
 Kubernetes Secret through AWS Secrets Manager + External Secrets Operator
 (or another approved secret manager) before installing the chart.
 
-## Model artifact storage
+## Model artifact storage limitation
 
-The chart leaves `modelArtifacts.enabled=false` by default. For multi-replica
-backend pods, use shared storage (for example EFS with a ReadWriteMany StorageClass)
-or an object-storage distribution mechanism. Do not use a ReadWriteOnce volume
-for multiple replicas. Configure a shared persistent volume claim with
-`modelArtifacts.enabled=true`, `modelArtifacts.storageClassName=efs-sc`, or
-set `modelArtifacts.existingClaim` to an existing RWX claim. Airflow workers
-must publish model artifacts to the same shared store; task-local filesystems
-are not sufficient.
+The chart leaves `modelArtifacts.enabled=false` by default. The Airflow DAG
+currently writes model artifacts to `MODEL_ARTIFACTS_DIR` on the Airflow
+worker filesystem. A PVC mounted by the backend does not automatically make
+that directory shared with Amazon MWAA. Therefore, production model publishing
+is not end-to-end configured yet.
+
+Before enabling model-backed serving across replicas, implement an explicit
+artifact distribution mechanism (for example, publish versioned model files
+to S3 and synchronize them into backend pods, or use a supported shared
+filesystem accessible to both training workers and serving pods). If using
+EFS, verify that the selected Airflow environment can mount and write to the
+same file system. Do not assume a task-local path or an EKS-only PVC is shared
+with MWAA.
 
 ## Notes
 
-- The frontend uses same-origin `/api` requests, routed by Ingress to the backend.
-- TLS is enabled when an ACM certificate ARN is supplied.
-- This chart expects externally managed PostgreSQL and Kafka in production.
+- The frontend uses same-origin `/api` requests, routed by Ingress to the
+  stable `smartgrid-backend` Service.
+- The Ingress enables ALB certificate and HTTPS redirect annotations only
+  when `ingress.certificateArn` is supplied.
+- The chart expects externally managed PostgreSQL and Kafka in production.
 - The db-writer is intentionally a single replica because all instances share
   one Kafka consumer group and should not be scaled without throughput and
   partition planning.
+- Helm lint/render and Kubernetes schema validation run in GitHub Actions.
