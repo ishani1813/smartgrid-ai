@@ -62,14 +62,19 @@ put AWS access keys in Kubernetes Secrets or Helm values. The MWAA execution
 role needs `s3:PutObject` on the same prefix so the training task can publish
 artifacts. Use the normal AWS credential provider chain.
 
-Example:
+Example using an already-created, IRSA-annotated ServiceAccount:
 ```bash
 helm upgrade --install smartgrid ./infrastructure/helm/smartgrid-ai \
   -n smartgrid --create-namespace \
   -f infrastructure/helm/smartgrid-ai/values-prod.yaml \
   --set backend.env.MODEL_ARTIFACTS_S3_BUCKET=YOUR_BUCKET \
+  --set serviceAccount.create=false \
   --set serviceAccount.name=smartgrid-backend
 ```
+
+If you prefer the chart to create the ServiceAccount, keep
+`serviceAccount.create=true` and supply the IAM role annotation through
+`serviceAccount.annotations`. Do not set both approaches at once.
 
 The EKS role annotation is configured on the ServiceAccount itself, not on
 the Deployment. The chart can reference an existing ServiceAccount; create
