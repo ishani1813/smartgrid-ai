@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
@@ -28,9 +29,56 @@ class Forecaster:
         self.model = None
         self.meta = None
         self._artifact_signature = None
+        self._s3_version = None
+        self._sync_from_s3()
         self._try_load()
 
+    def _sync_from_s3(self) -> None:
+        """Download the latest published S3 artifact pair, if configured."""
+        bucket = os.environ.get("MODEL_ARTIFACTS_S3_BUCKET")
+        if not bucket:
+            return
+        prefix = os.environ.get("MODEL_ARTIFACTS_S3_PREFIX", "smartgrid/model-artifacts").strip("/")
+        manifest_key = f"{prefix}/{self.region}/latest.json"
+        try:
+            import boto3
+
+            s3 = boto3.client("s3")
+            response = s3.get_object(Bucket=bucket, Key=manifest_key)
+            manifest = json.loads(response["Body"].read().decode("utf-8"))
+            version = manifest.get("version")
+            if manifest.get("region") != self.region or not version:
+                raise ValueError("S3 model manifest is invalid or belongs to another region")
+            if version == self._s3_version:
+                return
+            model_key = manifest["model_key"]
+            metadata_key = manifest["metadata_key"]
+            os.makedirs(settings.model_artifacts_dir, exist_ok=True)
+            model_fd, model_tmp = tempfile.mkstemp(
+                prefix=f".{self.region}.", suffix=".keras", dir=settings.model_artifacts_dir
+            )
+            os.close(model_fd)
+            meta_fd, meta_tmp = tempfile.mkstemp(
+                prefix=f".{self.region}.", suffix=".meta.json", dir=settings.model_artifacts_dir
+            )
+            os.close(meta_fd)
+            try:
+                s3.download_file(bucket, model_key, model_tmp)
+                s3.download_file(bucket, metadata_key, meta_tmp)
+                # Publish metadata last, matching the local artifact protocol.
+                os.replace(model_tmp, os.path.join(settings.model_artifacts_dir, f"forecaster_{self.region}.keras"))
+                os.replace(meta_tmp, os.path.join(settings.model_artifacts_dir, f"forecaster_{self.region}.meta.json"))
+                self._s3_version = version
+            finally:
+                for path in (model_tmp, meta_tmp):
+                    if os.path.exists(path):
+                        os.unlink(path)
+        except Exception as exc:  # noqa: BLE001
+            # Keep the last known-good local model when S3 is unavailable.
+            print(f"[forecaster] S3 artifact sync failed for {self.region}: {exc}")
+
     def _try_load(self) -> None:
+        self._sync_from_s3()
         model_path = os.path.join(settings.model_artifacts_dir, f"forecaster_{self.region}.keras")
         meta_path = os.path.join(settings.model_artifacts_dir, f"forecaster_{self.region}.meta.json")
 
