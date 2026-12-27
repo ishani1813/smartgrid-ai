@@ -123,3 +123,35 @@ needs `s3:PutObject` on that prefix. Do not use static AWS keys.
 - Prometheus/Grafana manifests are under
   `infrastructure/kubernetes/monitoring/`. Prometheus storage is ephemeral;
   configure persistence and alerting before production use.
+
+## AWS Secrets Manager with External Secrets Operator
+
+The chart optionally creates an `ExternalSecret` that synchronizes a JSON
+secret from AWS Secrets Manager into the Kubernetes Secret consumed by the
+backend and db-writer. Install External Secrets Operator and configure its
+AWS Secrets Manager `ClusterSecretStore` (or a namespaced `SecretStore`)
+before enabling this option. The store's controller identity needs least-
+privilege `secretsmanager:GetSecretValue` access to the selected secret.
+
+Store a JSON object at the configured remote key with at least
+`DATABASE_URL`; include `GEMINI_API_KEY` and Kafka SASL credentials only
+when required. Do not place secret values in Helm values or Git.
+
+Example production override:
+
+```yaml
+externalSecrets:
+  enabled: true
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: aws-secrets-manager
+  remoteKey: smartgrid/production/runtime
+  targetSecretName: smartgrid-secrets
+```
+
+The ExternalSecret target name must match both `backend.secretName` and
+`dbWriter.secretName`. The operator creates and refreshes the Kubernetes
+Secret; this chart does not create a static copy. External Secrets Operator,
+its AWS identity/permissions, and the SecretStore are external prerequisites
+and are not provisioned by this Terraform configuration.
