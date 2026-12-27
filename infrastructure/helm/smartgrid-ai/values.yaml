@@ -3,6 +3,11 @@ fullnameOverride: ""
 
 imagePullSecrets: []
 
+serviceAccount:
+  create: false
+  name: ""
+  annotations: {}
+
 backend:
   replicaCount: 2
   image:
@@ -23,6 +28,8 @@ backend:
     CORS_ORIGINS: "https://app.smartgrid.example.com"
     MODEL_ARTIFACTS_DIR: /app/model_artifacts
     DEMO_MODE: "false"
+    MODEL_ARTIFACTS_S3_BUCKET: ""
+    MODEL_ARTIFACTS_S3_PREFIX: smartgrid/model-artifacts
   secretName: smartgrid-secrets
   configMapName: ""
   autoscaling:
