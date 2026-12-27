@@ -359,9 +359,7 @@ resource "aws_msk_cluster" "smartgrid" {
 
   client_authentication {
     sasl {
-      scram {
-        enabled = true
-      }
+      scram = true
     }
   }
 
