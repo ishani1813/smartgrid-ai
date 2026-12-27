@@ -75,3 +75,24 @@ variable "ecr_repositories" {
   type        = set(string)
   default     = ["smartgrid-backend", "smartgrid-frontend", "smartgrid-kafka-consumer", "smartgrid-kafka-producer"]
 }
+
+variable "db_instance_class" {
+  description = "RDS PostgreSQL instance class."
+  type        = string
+  default     = "db.t4g.micro"
+}
+variable "db_backup_retention_days" {
+  description = "Automated RDS backup retention in days."
+  type        = number
+  default     = 7
+}
+variable "msk_instance_type" {
+  description = "EC2 broker instance type for provisioned MSK."
+  type        = string
+  default     = "kafka.t3.small"
+}
+variable "msk_broker_storage_gib" {
+  description = "EBS storage per MSK broker in GiB."
+  type        = number
+  default     = 20
+}
