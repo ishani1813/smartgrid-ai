@@ -94,8 +94,25 @@ jobs:
         run: helm lint infrastructure/helm/smartgrid-ai
       - name: Render development values
         run: helm template smartgrid infrastructure/helm/smartgrid-ai -f infrastructure/helm/smartgrid-ai/values-dev.yaml --namespace smartgrid > "$RUNNER_TEMP/smartgrid-dev.yaml"
-      - name: Render production values
-        run: helm template smartgrid infrastructure/helm/smartgrid-ai -f infrastructure/helm/smartgrid-ai/values-prod.yaml --namespace smartgrid > "$RUNNER_TEMP/smartgrid-prod.yaml"
+      - name: Ensure incomplete production values are rejected
+        run: |
+          if helm template smartgrid infrastructure/helm/smartgrid-ai -f infrastructure/helm/smartgrid-ai/values-prod.yaml --namespace smartgrid; then
+            echo "Production placeholders must not render successfully."
+            exit 1
+          fi
+      - name: Render production values with deployment inputs
+        run: |
+          helm template smartgrid infrastructure/helm/smartgrid-ai \
+            -f infrastructure/helm/smartgrid-ai/values-prod.yaml \
+            --namespace smartgrid \
+            --set backend.image.tag=ci-1234567 \
+            --set frontend.image.tag=ci-1234567 \
+            --set dbWriter.image.tag=ci-1234567 \
+            --set backend.env.MODEL_ARTIFACTS_S3_BUCKET=ci-model-artifacts \
+            --set serviceAccount.annotations.eks.amazonaws.com/role-arn=arn:aws:iam::123456789012:role/ci-backend \
+            --set ingress.host=smartgrid.example.test \
+            --set ingress.certificateArn=arn:aws:acm:ap-south-1:123456789012:certificate/00000000-0000-0000-0000-000000000000 \
+            > "$RUNNER_TEMP/smartgrid-prod.yaml"
       - name: Validate rendered Helm resources
         run: |
           docker run --rm -v "$PWD:/work" -v "$RUNNER_TEMP:/tmp" -w /work ghcr.io/yannh/kubeconform:v0.6.7 \
