@@ -72,8 +72,8 @@ dbWriter:
   secretName: smartgrid-secrets
 
 config:
-  KAFKA_BOOTSTRAP_SERVERS: "your-msk-bootstrap:9092"
-  KAFKA_SECURITY_PROTOCOL: "PLAINTEXT"
+  KAFKA_BOOTSTRAP_SERVERS: "your-msk-bootstrap:9096"
+  KAFKA_SECURITY_PROTOCOL: "SASL_SSL"
   KAFKA_SASL_MECHANISM: "SCRAM-SHA-512"
   # SASL credentials are read from smartgrid-secrets, never from this ConfigMap.
   # Mount a CA certificate separately and set KAFKA_SSL_CA_LOCATION when required.
