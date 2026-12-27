@@ -54,11 +54,11 @@ module "eks" {
   cluster_name    = local.name
   cluster_version = var.cluster_version
 
-  cluster_endpoint_private_access      = true
-  cluster_endpoint_public_access       = var.cluster_endpoint_public_access
-  cluster_endpoint_public_access_cidrs = var.cluster_endpoint_public_access_cidrs
+  cluster_endpoint_private_access          = true
+  cluster_endpoint_public_access           = var.cluster_endpoint_public_access
+  cluster_endpoint_public_access_cidrs     = var.cluster_endpoint_public_access_cidrs
 
-  enable_irsa                          = true
+  enable_irsa                              = true
   enable_cluster_creator_admin_permissions = true
 
   vpc_id                   = module.vpc.vpc_id
