@@ -10,34 +10,40 @@ function statusFor(alertCountForRegion) {
   return "nominal";
 }
 
-export default function RegionPulseStrip({ regionTotals, alerts }) {
+export default function RegionPulseStrip({ regionTotals = [], alerts = [] }) {
   const alertCountByRegion = {};
   for (const alert of alerts) {
-    alertCountByRegion[alert.region] = (alertCountByRegion[alert.region] || 0) + 1;
+    if (!alert.region) continue;
+    const region = String(alert.region).toLowerCase();
+    alertCountByRegion[region] = (alertCountByRegion[region] || 0) + 1;
   }
 
   if (regionTotals.length === 0) {
     return (
       <div className="pulse-strip">
-        <div className="empty-state">waiting for meter telemetry…</div>
+        <div className="empty-state">Waiting for meter telemetry…</div>
       </div>
     );
   }
 
   return (
-    <div className="pulse-strip">
-      {regionTotals.map((r) => {
-        const status = statusFor(alertCountByRegion[r.region] || 0);
+    <div className="pulse-strip" aria-label="Regional consumption status">
+      {regionTotals.map((region, index) => {
+        const name = region.region || `Region ${index + 1}`;
+        const status = statusFor(alertCountByRegion[String(name).toLowerCase()] || 0);
+        const total = Number(region.total_kwh);
         return (
-          <div
-            key={r.region}
+          <article
+            key={name}
             className="pulse-node"
             style={{ "--status-color": STATUS_COLOR[status] }}
           >
-            <span className="region-name">{r.region}</span>
-            <span className="region-load">{r.total_kwh.toLocaleString()}</span>
+            <span className="region-name">{name}</span>
+            <span className="region-load">
+              {Number.isFinite(total) ? total.toLocaleString(undefined, { maximumFractionDigits: 1 }) : "—"}
+            </span>
             <span className="region-unit">kWh current</span>
-          </div>
+          </article>
         );
       })}
     </div>
