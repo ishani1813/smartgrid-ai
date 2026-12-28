@@ -20,9 +20,11 @@ export default function App() {
   const [alerts, setAlerts] = useState([]);
   const [error, setError] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
+  const [hasLoaded, setHasLoaded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    let timer;
 
     async function poll() {
       try {
@@ -38,17 +40,20 @@ export default function App() {
         setForecast(forecastData);
         setAlerts(alertData);
         setLastUpdated(new Date());
+        setHasLoaded(true);
         setError(null);
       } catch (err) {
         if (!cancelled) setError(err.message || "Unable to reach the service.");
+      } finally {
+        // Schedule after completion so slow API responses cannot pile up.
+        if (!cancelled) timer = setTimeout(poll, POLL_MS);
       }
     }
 
     poll();
-    const interval = setInterval(poll, POLL_MS);
     return () => {
       cancelled = true;
-      clearInterval(interval);
+      clearTimeout(timer);
     };
   }, []);
 
@@ -56,6 +61,11 @@ export default function App() {
     () => regionTotals.reduce((sum, region) => sum + (Number(region.total_kwh) || 0), 0),
     [regionTotals]
   );
+  const connectionLabel = error
+    ? "Connection issue"
+    : hasLoaded
+      ? "Live data"
+      : "Connecting";
 
   return (
     <main className="app-shell">
@@ -68,9 +78,9 @@ export default function App() {
           </span>
         </a>
         <div className="header-meta">
-          <span className={`connection-state ${error ? "is-error" : "is-live"}`}>
+          <span className={`connection-state ${error ? "is-error" : hasLoaded ? "is-live" : "is-connecting"}`} role="status" aria-live="polite">
             <span className="connection-dot" />
-            {error ? "Connection issue" : "Live data"}
+            {connectionLabel}
           </span>
           <span className="last-updated">Updated {formatUpdatedAt(lastUpdated)}</span>
         </div>
@@ -79,6 +89,7 @@ export default function App() {
       {error && (
         <div className="error-banner" role="alert">
           <strong>Unable to refresh dashboard data.</strong> {error}
+          {hasLoaded && " Showing the last successfully retrieved values."}
         </div>
       )}
 
@@ -91,25 +102,25 @@ export default function App() {
         <div className="refresh-note">Auto-refresh · {POLL_MS / 1000}s</div>
       </section>
 
-      <section className="kpi-grid" aria-label="Grid summary">
+      <section className="kpi-grid" aria-label="Grid summary" aria-busy={!hasLoaded}>
         <article className="kpi-card">
           <span className="kpi-label">Current consumption</span>
-          <strong className="kpi-value">{totalConsumption.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong>
+          <strong className="kpi-value">{hasLoaded ? totalConsumption.toLocaleString(undefined, { maximumFractionDigits: 1 }) : "—"}</strong>
           <span className="kpi-footnote">kWh across reporting regions</span>
         </article>
         <article className="kpi-card">
           <span className="kpi-label">Reporting regions</span>
-          <strong className="kpi-value">{regionTotals.length}</strong>
+          <strong className="kpi-value">{hasLoaded ? regionTotals.length : "—"}</strong>
           <span className="kpi-footnote">Regions with available readings</span>
         </article>
         <article className="kpi-card">
           <span className="kpi-label">Recent alerts</span>
-          <strong className="kpi-value">{alerts.length}</strong>
+          <strong className="kpi-value">{hasLoaded ? alerts.length : "—"}</strong>
           <span className="kpi-footnote">Latest events returned by the API</span>
         </article>
         <article className="kpi-card">
           <span className="kpi-label">Forecast model</span>
-          <strong className="kpi-value kpi-value-status">{forecast?.model_status || "Loading"}</strong>
+          <strong className="kpi-value kpi-value-status">{forecast?.model_status || (hasLoaded ? "Unavailable" : "Loading")}</strong>
           <span className="kpi-footnote">Demand forecast · {REGION}</span>
         </article>
       </section>
@@ -144,7 +155,7 @@ export default function App() {
               <h2>Grid alerts</h2>
               <p>Recent anomalies reported by the monitoring service</p>
             </div>
-            <span className="count-badge">{alerts.length}</span>
+            <span className="count-badge">{hasLoaded ? alerts.length : "—"}</span>
           </div>
           <AlertsFeed alerts={alerts} />
         </article>
