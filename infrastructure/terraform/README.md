@@ -41,6 +41,13 @@ Review the plan and estimated AWS costs carefully before applying. This
 configuration creates billable resources, including EKS worker instances and
 a NAT Gateway. It does not run `terraform apply` automatically.
 
+For the production Helm release, set `environment = "prod"` in
+`terraform.tfvars` before planning and applying. The runtime secret name is
+derived from `<name_prefix>-<environment>/runtime`; the production chart
+expects `smartgrid-ai-prod/runtime` with the default name prefix. The example
+`terraform.tfvars.example` intentionally starts in `dev`, so applying it
+unchanged will not create the secret key expected by `values-prod.yaml`.
+
 The EKS Kubernetes API endpoint is private by default. Run kubectl from a
 network with access to the VPC (for example, a VPN/bastion or an approved
 runner). If you temporarily enable public endpoint access, restrict
