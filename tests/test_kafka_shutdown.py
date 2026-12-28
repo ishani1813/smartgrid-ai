@@ -3,6 +3,8 @@
 All broker and database interactions are replaced with in-memory fakes.
 """
 import importlib.util
+import sys
+import types
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,7 +12,14 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def load_worker(relative_path, module_name):
+def load_worker(relative_path, module_name, monkeypatch):
+    # Stub the Kafka client at import time: these tests exercise worker
+    # shutdown control flow, not kafka-python's compatibility with Python.
+    fake_kafka = types.ModuleType("kafka")
+    fake_kafka.KafkaConsumer = object
+    fake_kafka.KafkaProducer = object
+    monkeypatch.setitem(sys.modules, "kafka", fake_kafka)
+
     path = ROOT / relative_path
     spec = importlib.util.spec_from_file_location(module_name, path)
     module = importlib.util.module_from_spec(spec)
@@ -29,7 +38,9 @@ def install_signal_capture(monkeypatch, module):
 
 
 def test_db_writer_drains_pending_batch_on_sigterm(monkeypatch):
-    worker = load_worker("kafka/consumers/db_writer.py", "db_writer_shutdown_test")
+    worker = load_worker(
+        "kafka/consumers/db_writer.py", "db_writer_shutdown_test", monkeypatch
+    )
     handlers = install_signal_capture(monkeypatch, worker)
 
     class FakeConnection:
@@ -87,7 +98,9 @@ def test_db_writer_drains_pending_batch_on_sigterm(monkeypatch):
 
 def test_meter_simulator_flushes_and_closes_on_sigterm(monkeypatch):
     worker = load_worker(
-        "kafka/producers/meter_simulator.py", "meter_simulator_shutdown_test"
+        "kafka/producers/meter_simulator.py",
+        "meter_simulator_shutdown_test",
+        monkeypatch,
     )
     handlers = install_signal_capture(monkeypatch, worker)
     monkeypatch.setattr(worker, "NUM_METERS", 2)
