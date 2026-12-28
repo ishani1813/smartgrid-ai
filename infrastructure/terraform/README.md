@@ -189,3 +189,21 @@ create the EKS cluster or deploy the application chart. An enabled
 internet-facing Ingress will create an AWS Application Load Balancer and
 incur AWS charges; review DNS, ACM certificate, subnet tags, and cost before
 enabling it.
+
+After Terraform is applied and kubectl can reach the private EKS API, install
+External Secrets Operator and apply the IRSA-backed ClusterSecretStore:
+
+```bash
+export AWS_REGION="$(terraform -chdir=infrastructure/terraform output -raw aws_region)"
+export EXTERNAL_SECRETS_ROLE_ARN="$(terraform -chdir=infrastructure/terraform output -raw external_secrets_role_arn)"
+bash infrastructure/aws/install-external-secrets.sh
+```
+
+The script installs Helm chart 2.14.0, creates the `external-secrets`
+namespace and ServiceAccount, annotates it with the Terraform IRSA role,
+applies `infrastructure/kubernetes/external-secrets/cluster-secret-store.yaml`,
+and waits for the ClusterSecretStore to become Ready. The store is restricted
+to namespace `smartgrid`. The application Helm release can then enable
+`externalSecrets` and use the Terraform runtime secret key
+`<name_prefix>-<environment>/runtime`. No credentials are placed in Git.
+
