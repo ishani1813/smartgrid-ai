@@ -129,6 +129,7 @@ jobs:
             infrastructure/kubernetes/ingress.yaml
             infrastructure/kubernetes/configmap.example.yaml
             infrastructure/kubernetes/model-artifacts-pvc.yaml
+            infrastructure/kubernetes/external-secrets/cluster-secret-store.yaml
             infrastructure/kubernetes/monitoring/prometheus.yaml
             infrastructure/kubernetes/monitoring/grafana.yaml
           )
@@ -140,7 +141,7 @@ jobs:
               -v "$RUNNER_TEMP:/tmp" \
               -w /work \
               ghcr.io/yannh/kubeconform:v0.6.7 \
-              -strict -summary -skip ExternalSecret -cache /tmp/kubeconform-cache "${manifests[@]}"; then
+              -strict -summary -skip ExternalSecret,ClusterSecretStore -cache /tmp/kubeconform-cache "${manifests[@]}"; then
               exit 0
             fi
 
