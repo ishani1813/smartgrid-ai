@@ -71,6 +71,7 @@ jobs:
         shell: bash
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
+          KAFKA_BOOTSTRAP_SERVERS: ${{ vars.KAFKA_BOOTSTRAP_SERVERS }}
           IMAGE_TAG: ${{ inputs.image_tag }}
           BACKEND_IRSA_ROLE_ARN: ${{ vars.BACKEND_IRSA_ROLE_ARN }}
           MODEL_ARTIFACTS_BUCKET: ${{ vars.MODEL_ARTIFACTS_BUCKET }}
@@ -78,6 +79,8 @@ jobs:
           ACM_CERTIFICATE_ARN: ${{ vars.ACM_CERTIFICATE_ARN }}
         run: |
           set -euo pipefail
+          : "${AWS_REGION:?Set AWS_REGION in the production environment}"
+          : "${KAFKA_BOOTSTRAP_SERVERS:?Set KAFKA_BOOTSTRAP_SERVERS to the Terraform MSK SASL/SCRAM bootstrap output}"
           : "${BACKEND_IRSA_ROLE_ARN:?Set BACKEND_IRSA_ROLE_ARN in the production environment}"
           : "${MODEL_ARTIFACTS_BUCKET:?Set MODEL_ARTIFACTS_BUCKET in the production environment}"
           : "${APP_HOST:?Set APP_HOST in the production environment}"
@@ -95,6 +98,7 @@ jobs:
             --set frontend.image.tag="$IMAGE_TAG" \
             --set dbWriter.image.tag="$IMAGE_TAG" \
             --set backend.env.MODEL_ARTIFACTS_S3_BUCKET="$MODEL_ARTIFACTS_BUCKET" \
+            --set-string config.KAFKA_BOOTSTRAP_SERVERS="${KAFKA_BOOTSTRAP_SERVERS//,/\\,}" \
             --set backend.env.CORS_ORIGINS="https://$APP_HOST" \
             --set ingress.host="$APP_HOST" \
             --set ingress.certificateArn="$ACM_CERTIFICATE_ARN" \
