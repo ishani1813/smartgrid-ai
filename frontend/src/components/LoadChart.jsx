@@ -9,20 +9,32 @@ import {
   Legend,
 } from "recharts";
 
-function formatTime(ts) {
-  return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function formatTime(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Time unavailable"
+    : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-export default function LoadChart({ timeseries, forecast }) {
-  const liveSeries = (timeseries || []).map((point) => ({
-    ts: point.minute,
-    live_kwh: point.total_kwh,
-  }));
+function toFiniteNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
 
-  const forecastSeries = (forecast?.points || []).map((point) => ({
-    ts: point.forecast_ts,
-    forecast_mw: point.predicted_mw,
-  }));
+export default function LoadChart({ timeseries = [], forecast }) {
+  const liveSeries = (Array.isArray(timeseries) ? timeseries : [])
+    .map((point) => ({
+      ts: point?.minute,
+      live_kwh: toFiniteNumber(point?.total_kwh),
+    }))
+    .filter((point) => point.live_kwh !== null && !Number.isNaN(new Date(point.ts).getTime()));
+
+  const forecastSeries = (Array.isArray(forecast?.points) ? forecast.points : [])
+    .map((point) => ({
+      ts: point?.forecast_ts,
+      forecast_mw: toFiniteNumber(point?.predicted_mw),
+    }))
+    .filter((point) => point.forecast_mw !== null && !Number.isNaN(new Date(point.ts).getTime()));
 
   const combined = [...liveSeries, ...forecastSeries].sort(
     (a, b) => new Date(a.ts) - new Date(b.ts)
