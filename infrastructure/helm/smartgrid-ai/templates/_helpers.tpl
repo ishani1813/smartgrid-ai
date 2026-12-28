@@ -37,5 +37,20 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
   {{- if or (empty .Values.ingress.certificateArn) (hasPrefix "REPLACE_WITH_" .Values.ingress.certificateArn) -}}
     {{- fail "production requires a real ingress.certificateArn for HTTPS" -}}
   {{- end -}}
+  {{- if not .Values.ingress.enabled -}}
+    {{- fail "production requires ingress.enabled=true" -}}
+  {{- end -}}
+  {{- if not .Values.externalSecrets.enabled -}}
+    {{- fail "production requires externalSecrets.enabled=true so runtime credentials are provisioned" -}}
+  {{- end -}}
+  {{- if or (empty .Values.externalSecrets.remoteKey) (hasPrefix "REPLACE_WITH_" .Values.externalSecrets.remoteKey) -}}
+    {{- fail "production requires a real externalSecrets.remoteKey" -}}
+  {{- end -}}
+  {{- if ne .Values.externalSecrets.targetSecretName .Values.backend.secretName -}}
+    {{- fail "externalSecrets.targetSecretName must match backend.secretName" -}}
+  {{- end -}}
+  {{- if ne .Values.externalSecrets.targetSecretName .Values.dbWriter.secretName -}}
+    {{- fail "externalSecrets.targetSecretName must match dbWriter.secretName" -}}
+  {{- end -}}
 {{- end -}}
 {{- end -}}
