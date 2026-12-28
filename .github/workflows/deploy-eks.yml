@@ -88,6 +88,11 @@ jobs:
 
           ECR_BASE="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_REGION.amazonaws.com"
 
+          # The production chart creates an ExternalSecret; its operator and
+          # ClusterSecretStore must be healthy before application pods start.
+          kubectl wait --for=condition=Established crd/externalsecrets.external-secrets.io --timeout=120s
+          kubectl wait --for=condition=Ready clustersecretstore/aws-secrets-manager --timeout=120s
+
           helm upgrade --install smartgrid ./infrastructure/helm/smartgrid-ai \
             --namespace smartgrid --create-namespace \
             --values infrastructure/helm/smartgrid-ai/values-prod.yaml \
