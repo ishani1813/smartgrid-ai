@@ -99,6 +99,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          kubectl -n smartgrid rollout status deployment/smartgrid-backend --timeout=5m
-          kubectl -n smartgrid rollout status deployment/smartgrid-frontend --timeout=5m
-          kubectl -n smartgrid rollout status deployment/smartgrid-db-writer --timeout=5m
+          kubectl -n smartgrid rollout status deployment/smartgrid-smartgrid-ai-backend --timeout=5m
+          kubectl -n smartgrid rollout status deployment/smartgrid-smartgrid-ai-frontend --timeout=5m
+          kubectl -n smartgrid rollout status deployment/smartgrid-smartgrid-ai-db-writer --timeout=5m
