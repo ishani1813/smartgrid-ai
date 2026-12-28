@@ -50,6 +50,11 @@ jobs:
         with:
           version: v3.16.4
 
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: v1.30.0
+
       - name: Configure private EKS access
         shell: bash
         env:
@@ -90,6 +95,7 @@ jobs:
             --set frontend.image.tag="$IMAGE_TAG" \
             --set dbWriter.image.tag="$IMAGE_TAG" \
             --set backend.env.MODEL_ARTIFACTS_S3_BUCKET="$MODEL_ARTIFACTS_BUCKET" \
+            --set backend.env.CORS_ORIGINS="https://$APP_HOST" \
             --set ingress.host="$APP_HOST" \
             --set ingress.certificateArn="$ACM_CERTIFICATE_ARN" \
             --set-string serviceAccount.annotations.eks\.amazonaws\.com/role-arn="$BACKEND_IRSA_ROLE_ARN" \
