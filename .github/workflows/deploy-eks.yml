@@ -94,7 +94,7 @@ jobs:
           kubectl wait --for=condition=Ready clustersecretstore/aws-secrets-manager --timeout=120s
 
           helm upgrade --install smartgrid ./infrastructure/helm/smartgrid-ai \
-            --namespace smartgrid --create-namespace \
+            --namespace smartgrid \
             --values infrastructure/helm/smartgrid-ai/values-prod.yaml \
             --set backend.image.repository="$ECR_BASE/smartgrid-backend" \
             --set frontend.image.repository="$ECR_BASE/smartgrid-frontend" \
