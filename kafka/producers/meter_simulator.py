@@ -8,7 +8,9 @@ import json
 import math
 import os
 import random
+import signal
 import time
+from threading import Event
 from datetime import datetime, timezone
 
 from kafka import KafkaProducer
@@ -110,17 +112,32 @@ def build_producer(retries: int = 30, delay: float = 2.0) -> KafkaProducer:
 
 
 def main() -> None:
+    stop_event = Event()
+
+    def request_shutdown(signum, _frame) -> None:
+        print(f"[meter-simulator] received signal {signum}; stopping event production")
+        stop_event.set()
+
+    signal.signal(signal.SIGTERM, request_shutdown)
+    signal.signal(signal.SIGINT, request_shutdown)
+
     producer = build_producer()
     meters = [
         (f"MTR-{i:04d}", random.choice(REGIONS), random.uniform(1.5, 6.0))
         for i in range(NUM_METERS)
     ]
     print(f"[meter-simulator] streaming {NUM_METERS} meters -> topic '{TOPIC}'")
-    while True:
-        for meter_id, region, baseline in meters:
-            producer.send(TOPIC, key=meter_id, value=make_reading(meter_id, region, baseline))
-        producer.flush()
-        time.sleep(EMIT_INTERVAL_SECONDS)
+    try:
+        while not stop_event.is_set():
+            for meter_id, region, baseline in meters:
+                if stop_event.is_set():
+                    break
+                producer.send(TOPIC, key=meter_id, value=make_reading(meter_id, region, baseline))
+            producer.flush()
+            stop_event.wait(EMIT_INTERVAL_SECONDS)
+    finally:
+        producer.close(timeout=10)
+        print("[meter-simulator] shutdown complete")
 
 
 if __name__ == "__main__":
