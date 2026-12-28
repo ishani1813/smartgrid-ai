@@ -188,18 +188,35 @@ Read the relevant deployment guide before applying resources:
 - [Terraform AWS foundation](infrastructure/terraform/README.md)
 - [AWS architecture notes](infrastructure/aws/README.md)
 
-Terraform commands (from the Terraform directory):
+### Validate deployment configuration without AWS
+
+You can validate the infrastructure and deployment definitions without an AWS account,
+AWS credentials, a payment method, or creating cloud resources:
 
 ```bash
-cd infrastructure/terraform
-cp terraform.tfvars.example terraform.tfvars
-terraform init
-terraform fmt -check
-terraform validate
-terraform plan
+# From the repository root
+docker compose config --quiet
+helm lint infrastructure/helm/smartgrid-ai
+helm template smartgrid infrastructure/helm/smartgrid-ai \
+  --namespace smartgrid \
+  --values infrastructure/helm/smartgrid-ai/values-dev.yaml
+
+terraform -chdir=infrastructure/terraform fmt -check -recursive
+terraform -chdir=infrastructure/terraform init -backend=false -input=false
+terraform -chdir=infrastructure/terraform validate
 ```
 
-Review the plan, region, CIDR ranges, access configuration, and expected AWS costs before considering `terraform apply`. The example variables are starting points, not production credentials or a production-ready state backend. Configure encrypted remote state and locking before team or production use.
+Terraform initialization downloads the required providers and modules; with
+`-backend=false`, it does not connect to or create a remote state backend.
+These commands validate configuration only. They do not provision AWS resources
+or incur AWS infrastructure charges. Docker image builds and local containers
+still use your computer's resources.
+
+An actual AWS deployment is optional and is a separate, potentially billable
+activity. Do not run `terraform plan` or `terraform apply` as part of this
+local-only workflow. If you later choose to deploy, first configure a secured
+remote state backend, review the region, CIDR ranges, access configuration,
+and AWS cost estimate, and obtain explicit approval before applying anything.
 
 ## Repository layout
 
