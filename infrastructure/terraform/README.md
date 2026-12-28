@@ -15,7 +15,7 @@ SmartGrid AI project:
 - Least-privilege IRSA role allowing the backend ServiceAccount to read only
   `smartgrid/model-artifacts/*` from that bucket.
 
-MWAA, the External Secrets Operator installation and ClusterSecretStore, AWS Load Balancer Controller, and CloudWatch integration remain external follow-up components. Terraform creates the External Secrets IRSA role and the EBS CSI managed add-on. RDS and MSK are provisioned here.
+MWAA, the External Secrets Operator installation and ClusterSecretStore, AWS Load Balancer Controller installation, and CloudWatch integration remain external follow-up components. Terraform creates dedicated IRSA roles and IAM policies for External Secrets Operator and AWS Load Balancer Controller, plus the EBS CSI managed add-on. RDS and MSK are provisioned here.
 
 ## Prerequisites
 
@@ -162,3 +162,30 @@ prefix and associated with the cluster.
 RDS and MSK incur ongoing charges even when idle. The defaults use a small
 RDS instance and two small MSK brokers; review the plan and AWS pricing before
 applying. No AWS resources are created by CI or by these code changes.
+
+## AWS Load Balancer Controller
+
+Terraform creates a dedicated IRSA role and attaches the upstream AWS Load Balancer
+Controller v2.14.1 IAM policy from
+`aws-load-balancer-controller-iam-policy.json`. The policy file is pinned to
+the controller release and should be reviewed when upgrading the controller.
+
+After the cluster exists and your kubectl context can reach its private API,
+install the controller with the pinned Helm chart:
+
+```bash
+cd ../aws
+export CLUSTER_NAME="$(terraform -chdir=../terraform output -raw eks_cluster_name)"
+export AWS_REGION="$(terraform -chdir=../terraform output -raw aws_region)"
+export VPC_ID="$(terraform -chdir=../terraform output -raw vpc_id)"
+export LOAD_BALANCER_CONTROLLER_ROLE_ARN="$(terraform -chdir=../terraform output -raw load_balancer_controller_role_arn)"
+./install-load-balancer-controller.sh
+```
+
+The script installs chart version 1.14.1 (controller v2.14.1), creates the
+`kube-system/aws-load-balancer-controller` ServiceAccount, annotates it with
+the Terraform IRSA role, and waits for the Deployment rollout. It does not
+create the EKS cluster or deploy the application chart. An enabled
+internet-facing Ingress will create an AWS Application Load Balancer and
+incur AWS charges; review DNS, ACM certificate, subnet tags, and cost before
+enabling it.
