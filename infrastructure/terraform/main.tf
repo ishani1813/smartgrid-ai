@@ -391,7 +391,7 @@ resource "aws_secretsmanager_secret_version" "msk_scram" {
 
 resource "aws_msk_cluster" "smartgrid" {
   cluster_name           = "${local.name}-kafka"
-  kafka_version          = "3.7.x"
+  kafka_version          = "3.9.x"
   number_of_broker_nodes = 2
 
   broker_node_group_info {
