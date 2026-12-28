@@ -88,3 +88,17 @@ path. Review RBAC and network access according to your cluster security policy.
 ## Validation and operational notes
 
 The repository CI validates the Kubernetes and Helm resources using the checks configured in the workflow. Passing static validation does not prove that a cluster has the required IAM roles, network routes, storage drivers, secrets, image access, or AWS controllers. Verify those prerequisites in the target environment before treating a deployment as operational.
+
+## AWS Secrets Manager integration
+
+For EKS, install External Secrets Operator with
+`infrastructure/aws/install-external-secrets.sh` after Terraform is applied.
+The script uses the Terraform `external_secrets_role_arn` output and applies
+the IRSA-backed ClusterSecretStore in
+`external-secrets/cluster-secret-store.yaml`. The store is restricted to
+namespace `smartgrid`. Enable `externalSecrets.enabled` in the application
+Helm values and set `externalSecrets.remoteKey` to
+`<name_prefix>-<environment>/runtime`. The generated Kubernetes Secret is
+named `smartgrid-secrets`, matching the backend and db-writer workloads.
+Do not apply the ClusterSecretStore before the CRDs are installed.
+
