@@ -1,35 +1,30 @@
 """
-SmartGrid AI - daily batch pipeline.
+Daily SmartGrid AI pipeline.
 
-This is the orchestration layer referenced in the architecture diagram
-(AIRFLOW -> Cleaning / Features / Retraining -> TENSORFLOW). It runs nightly
-against the accumulated day's readings (Postgres in this local setup; an S3
-data lake table in the cloud deployment) and:
+Each task reads its own input from PostgreSQL. Tasks do not exchange local
+/tmp files, because Airflow workers may run in different containers/hosts.
+The forecasting task supplies real hourly regional aggregates to train.py.
 
-  1. extract_recent_readings   - pull the last N days of meter readings
-  2. clean_and_aggregate       - resample to hourly regional load, handle
-                                  gaps/outlier meters before they poison
-                                  training data
-  3. score_batch_anomalies     - run the heavier IsolationForest pass
-                                  (ml/anomaly_detection/detector.py) that
-                                  the streaming z-score check is too cheap
-                                  to catch
-  4. retrain_forecasting_model - re-run ml/forecasting/train.py per region
-                                  so the model keeps up with drifting demand
-                                  patterns, and hot-swaps the artifact the
-                                  FastAPI backend loads
-
-Each task is intentionally a thin wrapper that shells out to the same
-scripts used for local development (ml/forecasting/train.py,
-ml/anomaly_detection/detector.py), so "what Airflow runs in prod" and "what
-a developer runs on their laptop" never drift apart.
+For trained models to be served by FastAPI, configure MODEL_ARTIFACTS_DIR
+for both Airflow workers and the backend to point at the same persistent,
+shared volume. A task-local filesystem is not sufficient.
 """
 from datetime import datetime, timedelta
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 
 from airflow import DAG
 from airflow.operators.python import PythonOperator
 
 REGIONS = ["north", "south", "east", "west", "central"]
+PROJECT_ROOT = Path(
+    os.environ.get("SMARTGRID_AI_ROOT", str(Path(__file__).resolve().parents[2]))
+)
+TRAIN_SCRIPT = PROJECT_ROOT / "ml" / "forecasting" / "train.py"
+ANOMALY_MODULE_DIR = PROJECT_ROOT / "ml" / "anomaly_detection"
 
 default_args = {
     "owner": "smartgrid-ai",
@@ -38,87 +33,158 @@ default_args = {
 }
 
 
-def extract_recent_readings(**context):
-    """Pull last 14 days of readings from Postgres into a staging DataFrame.
-    In the cloud deployment this instead reads Parquet partitions from the
-    S3 data lake (see infrastructure/aws/README.md)."""
+def _read_recent_readings():
     import pandas as pd
     import psycopg2
-    import os
 
-    conn = psycopg2.connect(os.environ["DATABASE_URL"])
-    df = pd.read_sql(
-        """
-        SELECT meter_id, region, ts, consumption_kwh, voltage
-        FROM meter_readings
-        WHERE ts >= now() - interval '14 days'
-        """,
-        conn,
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise RuntimeError("DATABASE_URL must be configured for the Airflow worker.")
+
+    with psycopg2.connect(database_url) as conn:
+        df = pd.read_sql_query(
+            """
+            SELECT meter_id, region, ts, consumption_kwh, voltage
+            FROM meter_readings
+            WHERE ts >= NOW() - INTERVAL '14 days'
+            ORDER BY ts
+            """,
+            conn,
+        )
+    if df.empty:
+        raise ValueError("No meter readings were found in the last 14 days.")
+    df["ts"] = pd.to_datetime(df["ts"], utc=True, errors="coerce")
+    df["consumption_kwh"] = pd.to_numeric(df["consumption_kwh"], errors="coerce")
+    df["voltage"] = pd.to_numeric(df["voltage"], errors="coerce")
+    df = df.dropna(subset=["region", "ts", "consumption_kwh", "voltage"])
+    df = df[(df["consumption_kwh"] >= 0) & df["voltage"].between(190, 260)]
+    if df.empty:
+        raise ValueError("No valid meter readings remain after data-quality filtering.")
+    return df
+
+
+def extract_recent_readings(**context):
+    """Validate source availability and report extraction volume."""
+    df = _read_recent_readings()
+    print(
+        f"[extract_recent_readings] extracted {len(df)} valid readings "
+        f"across {df['region'].nunique()} regions"
     )
-    staging_path = "/tmp/smartgrid_readings_raw.parquet"
-    df.to_parquet(staging_path)
-    context["ti"].xcom_push(key="staging_path", value=staging_path)
 
 
 def clean_and_aggregate(**context):
+    """Check that each configured region has enough hourly training history."""
     import pandas as pd
 
-    staging_path = context["ti"].xcom_pull(key="staging_path")
-    df = pd.read_parquet(staging_path)
-
-    # drop obviously bad rows (negative consumption, out-of-band voltage)
-    df = df[(df["consumption_kwh"] >= 0) & df["voltage"].between(190, 260)]
-
+    df = _read_recent_readings()
     hourly = (
         df.set_index("ts")
-        .groupby("region")
-        .resample("1h")["consumption_kwh"]
+        .groupby("region")["consumption_kwh"]
+        .resample("1h")
         .sum()
+        .div(1000.0)
+        .rename("load_mw")
         .reset_index()
     )
-    clean_path = "/tmp/smartgrid_readings_hourly.parquet"
-    hourly.to_parquet(clean_path)
-    context["ti"].xcom_push(key="clean_path", value=clean_path)
+    counts = hourly.groupby("region").size().to_dict()
+    print(f"[clean_and_aggregate] hourly observations by region: {counts}")
+    missing = [region for region in REGIONS if counts.get(region, 0) < 194]
+    if missing:
+        raise ValueError(
+            "Insufficient hourly history (need at least 194 observations) "
+            f"for regions: {missing}"
+        )
 
 
 def score_batch_anomalies(**context):
-    import sys
-    import pandas as pd
+    """Fit regional Isolation Forests on recent valid readings and report flags."""
+    df = _read_recent_readings()
+    sys.path.insert(0, str(ANOMALY_MODULE_DIR))
+    from detector import score_recent_readings
 
-    sys.path.append("/opt/airflow/dags/../../ml/anomaly_detection")
-    from detector import score_recent_readings  # noqa: E402
-
-    staging_path = context["ti"].xcom_pull(key="staging_path")
-    df = pd.read_parquet(staging_path)
     scored = score_recent_readings(df)
     flagged = scored[scored["is_anomaly"]]
-    print(f"[score_batch_anomalies] flagged {len(flagged)} readings across regions")
+    print(
+        f"[score_batch_anomalies] flagged {len(flagged)} of "
+        f"{len(scored)} readings across {scored['region'].nunique()} regions"
+    )
 
 
 def retrain_forecasting_model(**context):
-    import subprocess
+    """Train each regional model from fresh hourly aggregates in PostgreSQL."""
+    import pandas as pd
+    import psycopg2
 
-    for region in REGIONS:
-        subprocess.run(
-            ["python", "/opt/airflow/dags/../../ml/forecasting/train.py",
-             "--region", region, "--epochs", "15"],
-            check=True,
+    if not TRAIN_SCRIPT.is_file():
+        raise FileNotFoundError(
+            f"Training script not found at {TRAIN_SCRIPT}; set SMARTGRID_AI_ROOT."
         )
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise RuntimeError("DATABASE_URL must be configured for the Airflow worker.")
+
+    artifact_dir = Path(os.environ.get("MODEL_ARTIFACTS_DIR", "/app/model_artifacts"))
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    with psycopg2.connect(database_url) as conn:
+        for region in REGIONS:
+            hourly = pd.read_sql_query(
+                """
+                SELECT date_trunc('hour', ts) AS ts,
+                       (SUM(consumption_kwh) / 1000.0)::double precision AS load_mw
+                FROM meter_readings
+                WHERE region = %s
+                  AND ts >= NOW() - INTERVAL '14 days'
+                  AND consumption_kwh >= 0
+                  AND voltage BETWEEN 190 AND 260
+                GROUP BY date_trunc('hour', ts)
+                ORDER BY ts
+                """,
+                conn,
+                params=(region,),
+            )
+            if hourly.empty:
+                raise ValueError(f"No valid hourly readings available for region '{region}'.")
+            with tempfile.NamedTemporaryFile(
+                mode="w", suffix=".csv", prefix=f"smartgrid-{region}-", delete=True
+            ) as csv_file:
+                hourly.to_csv(csv_file.name, index=False)
+                subprocess.run(
+                    [
+                        sys.executable,
+                        str(TRAIN_SCRIPT),
+                        "--region", region,
+                        "--epochs", "15",
+                        "--input-csv", csv_file.name,
+                    ],
+                    check=True,
+                    cwd=str(PROJECT_ROOT),
+                    env={**os.environ, "MODEL_ARTIFACTS_DIR": str(artifact_dir)},
+                )
 
 
 with DAG(
     dag_id="smartgrid_retrain_pipeline",
-    description="Daily: clean readings, score anomalies, retrain demand forecaster",
+    description="Daily: validate readings, score anomalies, retrain regional demand forecasters",
     default_args=default_args,
-    schedule="0 2 * * *",   # 02:00 daily
+    schedule="0 2 * * *",
     start_date=datetime(2026, 1, 1),
     catchup=False,
     tags=["smartgrid-ai", "ml", "forecasting"],
 ) as dag:
-
-    t1 = PythonOperator(task_id="extract_recent_readings", python_callable=extract_recent_readings)
-    t2 = PythonOperator(task_id="clean_and_aggregate", python_callable=clean_and_aggregate)
-    t3 = PythonOperator(task_id="score_batch_anomalies", python_callable=score_batch_anomalies)
-    t4 = PythonOperator(task_id="retrain_forecasting_model", python_callable=retrain_forecasting_model)
-
-    t1 >> t2 >> [t3, t4]
+    extract = PythonOperator(
+        task_id="extract_recent_readings",
+        python_callable=extract_recent_readings,
+    )
+    clean = PythonOperator(
+        task_id="clean_and_aggregate",
+        python_callable=clean_and_aggregate,
+    )
+    score = PythonOperator(
+        task_id="score_batch_anomalies",
+        python_callable=score_batch_anomalies,
+    )
+    retrain = PythonOperator(
+        task_id="retrain_forecasting_model",
+        python_callable=retrain_forecasting_model,
+    )
+    extract >> clean >> [score, retrain]

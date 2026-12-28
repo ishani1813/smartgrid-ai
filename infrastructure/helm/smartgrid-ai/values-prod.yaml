@@ -1,0 +1,53 @@
+environment: production
+serviceAccount:
+  create: true
+  name: smartgrid-backend
+  annotations:
+    eks.amazonaws.com/role-arn: "REPLACE_WITH_BACKEND_IRSA_ROLE_ARN"
+
+backend:
+  replicaCount: 3
+  image:
+    tag: "REPLACE_WITH_IMMUTABLE_RELEASE_TAG"
+    pullPolicy: IfNotPresent
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 12
+    targetCPUUtilizationPercentage: 65
+  env:
+    CORS_ORIGINS: "https://app.smartgrid.example.com"
+    MODEL_ARTIFACTS_DIR: /app/model_artifacts
+    DEMO_MODE: "false"
+    MODEL_ARTIFACTS_S3_BUCKET: "REPLACE_WITH_MODEL_ARTIFACTS_BUCKET"
+    MODEL_ARTIFACTS_S3_PREFIX: smartgrid/model-artifacts
+
+frontend:
+  replicaCount: 2
+  image:
+    tag: "REPLACE_WITH_IMMUTABLE_RELEASE_TAG"
+
+dbWriter:
+  enabled: true
+  replicaCount: 1
+  image:
+    tag: "REPLACE_WITH_IMMUTABLE_RELEASE_TAG"
+
+ingress:
+  enabled: true
+  host: "REPLACE_WITH_PUBLIC_DNS_HOST"
+  scheme: internet-facing
+  targetType: ip
+  certificateArn: "REPLACE_WITH_ACM_CERTIFICATE_ARN"
+
+modelArtifacts:
+  enabled: false
+
+externalSecrets:
+  enabled: true
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: aws-secrets-manager
+  remoteKey: smartgrid-ai-prod/runtime
+  targetSecretName: smartgrid-secrets

@@ -2,24 +2,25 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: smartgrid-frontend
+  labels:
+    app.kubernetes.io/name: smartgrid-frontend
 spec:
   replicas: 2
   selector:
     matchLabels:
-      app: smartgrid-frontend
+      app.kubernetes.io/name: smartgrid-frontend
   template:
     metadata:
       labels:
-        app: smartgrid-frontend
+        app.kubernetes.io/name: smartgrid-frontend
     spec:
       containers:
         - name: frontend
-          image: <ECR_REPO_URI>/smartgrid-frontend:latest
+          image: <ECR_REPO_URI>/smartgrid-frontend:<TAG>
+          imagePullPolicy: IfNotPresent
           ports:
-            - containerPort: 80
-          env:
-            - name: VITE_API_BASE_URL
-              value: "https://api.smartgrid.example.com"
+            - name: http
+              containerPort: 80
           resources:
             requests:
               cpu: "100m"
@@ -27,6 +28,20 @@ spec:
             limits:
               cpu: "300m"
               memory: "256Mi"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
 ---
 apiVersion: v1
 kind: Service
@@ -34,8 +49,9 @@ metadata:
   name: smartgrid-frontend
 spec:
   selector:
-    app: smartgrid-frontend
+    app.kubernetes.io/name: smartgrid-frontend
   ports:
-    - port: 80
-      targetPort: 80
+    - name: http
+      port: 80
+      targetPort: http
   type: ClusterIP

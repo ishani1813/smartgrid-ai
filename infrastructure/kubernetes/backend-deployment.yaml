@@ -3,27 +3,35 @@ kind: Deployment
 metadata:
   name: smartgrid-backend
   labels:
-    app: smartgrid-backend
+    app.kubernetes.io/name: smartgrid-backend
 spec:
   replicas: 3
   selector:
     matchLabels:
-      app: smartgrid-backend
+      app.kubernetes.io/name: smartgrid-backend
   template:
     metadata:
       labels:
-        app: smartgrid-backend
+        app.kubernetes.io/name: smartgrid-backend
     spec:
+      serviceAccountName: smartgrid-backend
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
       containers:
         - name: backend
-          image: <ECR_REPO_URI>/smartgrid-backend:latest
+          image: <ECR_REPO_URI>/smartgrid-backend:<TAG>
+          imagePullPolicy: IfNotPresent
           ports:
-            - containerPort: 8000
+            - name: http
+              containerPort: 8000
           envFrom:
             - secretRef:
-                name: smartgrid-secrets      # DATABASE_URL, ANTHROPIC_API_KEY
+                name: smartgrid-secrets
             - configMapRef:
-                name: smartgrid-config        # KAFKA_BOOTSTRAP_SERVERS, MODEL_ARTIFACTS_DIR
+                name: smartgrid-config
           resources:
             requests:
               cpu: "250m"
@@ -31,29 +39,47 @@ spec:
             limits:
               cpu: "1"
               memory: "1Gi"
+          startupProbe:
+            httpGet:
+              path: /api/health/live
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
           readinessProbe:
             httpGet:
-              path: /api/health
-              port: 8000
-            initialDelaySeconds: 5
+              path: /api/health/ready
+              port: http
             periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
           livenessProbe:
             httpGet:
-              path: /api/health
-              port: 8000
-            initialDelaySeconds: 15
+              path: /api/health/live
+              port: http
             periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: smartgrid-backend
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/path: /metrics
+    prometheus.io/port: "80"
 spec:
   selector:
-    app: smartgrid-backend
+    app.kubernetes.io/name: smartgrid-backend
   ports:
-    - port: 80
-      targetPort: 8000
+    - name: http
+      port: 80
+      targetPort: http
   type: ClusterIP
 ---
 apiVersion: autoscaling/v2

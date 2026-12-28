@@ -33,55 +33,79 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infrastructure/docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smartgrid -d smartgrid"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   # ---------- Kafka producer: simulated smart meters ----------
   meter-simulator:
+    stop_grace_period: 15s
     build:
       context: ./kafka/producers
     depends_on:
-      - kafka
+      kafka:
+        condition: service_started
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       NUM_METERS: 25
       EMIT_INTERVAL_SECONDS: 1
+    restart: unless-stopped
 
   # ---------- Kafka consumer: writes readings to Postgres + flags anomalies ----------
   db-writer:
+    stop_grace_period: 45s
     build:
       context: ./kafka/consumers
     depends_on:
-      - kafka
-      - postgres
+      kafka:
+        condition: service_started
+      postgres:
+        condition: service_healthy
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       DATABASE_URL: postgresql://smartgrid:smartgrid@postgres:5432/smartgrid
+    restart: unless-stopped
 
   # ---------- Backend API: forecasts, alerts, LLM copilot ----------
   backend:
     build:
-      context: ./backend
+      context: .
+      dockerfile: backend/Dockerfile
     depends_on:
-      - postgres
-      - kafka
+      postgres:
+        condition: service_healthy
     ports:
       - "8010:8000"
     environment:
       DATABASE_URL: postgresql://smartgrid:smartgrid@postgres:5432/smartgrid
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      CORS_ORIGINS: http://localhost:5173
+    networks:
+      default:
+        aliases:
+          - smartgrid-backend
     volumes:
       - ./ml/forecasting/artifacts:/app/model_artifacts
+    restart: unless-stopped
 
   # ---------- Frontend dashboard ----------
   frontend:
     build:
-      context: ./frontend
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: ""
     depends_on:
       - backend
     ports:
-      - "5173:5173"
-    environment:
-      VITE_API_BASE_URL: http://localhost:8010
+      - "5173:80"
+    volumes:
+      - ./frontend/nginx.compose.conf:/etc/nginx/conf.d/default.conf:ro
+    restart: unless-stopped
 
 volumes:
   pgdata:

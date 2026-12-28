@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches:
+      - "**"
   pull_request:
     branches: [main]
 
@@ -25,30 +26,145 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
       - name: Apply database schema
         run: psql "postgresql://smartgrid:smartgrid@localhost:5432/smartgrid" -f infrastructure/docker/postgres/init.sql
         env:
           PGPASSWORD: smartgrid
-
       - name: Install test dependencies
         run: |
           pip install -r tests/requirements.txt -r ml/anomaly_detection/requirements.txt
-          # pydantic/pydantic-settings + fastapi/psycopg2/httpx only -- not the
-          # full backend/requirements.txt, since these tests never import
-          # tensorflow (see backend/app/ml/forecaster.py: tf is imported
-          # lazily, only when a trained model artifact actually exists) or
-          # google-generativeai (copilot tests exercise the no-key 503 path).
+          pip install numpy==1.26.4 pandas==2.2.2 boto3==1.35.99 prometheus-fastapi-instrumentator==7.1.0
           pip install pydantic==2.7.4 pydantic-settings==2.3.3 \
                       fastapi==0.111.0 uvicorn==0.30.1 psycopg2-binary==2.9.9 \
                       httpx==0.27.2 python-multipart
-
       - name: Run tests
         env:
           DATABASE_URL: postgresql://smartgrid:smartgrid@localhost:5432/smartgrid
           PYTHONPATH: backend
         run: pytest tests/ -v
+
+  compose-validation:
+    name: Docker Compose configuration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
+
+  docker-build:
+    name: Build ${{ matrix.name }} image
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: backend
+            context: .
+            file: backend/Dockerfile
+          - name: frontend
+            context: .
+            file: frontend/Dockerfile
+          - name: kafka-producer
+            context: ./kafka/producers
+            file: ./kafka/producers/Dockerfile
+          - name: kafka-consumer
+            context: ./kafka/consumers
+            file: ./kafka/consumers/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: false
+
+  helm-validation:
+    name: Helm and Kubernetes manifest validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Lint chart
+        run: helm lint infrastructure/helm/smartgrid-ai
+      - name: Render development values
+        run: helm template smartgrid infrastructure/helm/smartgrid-ai -f infrastructure/helm/smartgrid-ai/values-dev.yaml --namespace smartgrid > "$RUNNER_TEMP/smartgrid-dev.yaml"
+      - name: Ensure incomplete production values are rejected
+        run: |
+          if helm template smartgrid infrastructure/helm/smartgrid-ai -f infrastructure/helm/smartgrid-ai/values-prod.yaml --namespace smartgrid; then
+            echo "Production placeholders must not render successfully."
+            exit 1
+          fi
+      - name: Render production values with deployment inputs
+        run: |
+          helm template smartgrid infrastructure/helm/smartgrid-ai \
+            -f infrastructure/helm/smartgrid-ai/values-prod.yaml \
+            --namespace smartgrid \
+            --set backend.image.tag=ci-1234567 \
+            --set frontend.image.tag=ci-1234567 \
+            --set dbWriter.image.tag=ci-1234567 \
+            --set backend.env.MODEL_ARTIFACTS_S3_BUCKET=ci-model-artifacts \
+            --set-json 'serviceAccount.annotations={"eks.amazonaws.com/role-arn":"arn:aws:iam::123456789012:role/ci-backend"}' \
+            --set ingress.host=smartgrid.example.test \
+            --set ingress.certificateArn=arn:aws:acm:ap-south-1:123456789012:certificate/00000000-0000-0000-0000-000000000000 \
+            > "$RUNNER_TEMP/smartgrid-prod.yaml"
+      - name: Validate rendered Helm resources and raw Kubernetes manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p "$RUNNER_TEMP/kubeconform-cache"
+
+          manifests=(
+            /tmp/smartgrid-dev.yaml
+            /tmp/smartgrid-prod.yaml
+            infrastructure/kubernetes/backend-deployment.yaml
+            infrastructure/kubernetes/frontend-deployment.yaml
+            infrastructure/kubernetes/db-writer-deployment.yaml
+            infrastructure/kubernetes/ingress.yaml
+            infrastructure/kubernetes/configmap.example.yaml
+            infrastructure/kubernetes/model-artifacts-pvc.yaml
+            infrastructure/kubernetes/external-secrets/cluster-secret-store.yaml
+            infrastructure/kubernetes/monitoring/prometheus.yaml
+            infrastructure/kubernetes/monitoring/grafana.yaml
+          )
+
+          for attempt in 1 2 3; do
+            echo "Kubernetes schema validation attempt ${attempt}/3"
+            if docker run --rm \
+              -v "$PWD:/work" \
+              -v "$RUNNER_TEMP:/tmp" \
+              -w /work \
+              ghcr.io/yannh/kubeconform:v0.6.7 \
+              -strict -summary -skip ExternalSecret,ClusterSecretStore -cache /tmp/kubeconform-cache "${manifests[@]}"; then
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              echo "Schema validation failed; retrying after a short delay."
+              sleep 10
+            fi
+          done
+
+          echo "Kubernetes schema validation failed after 3 attempts."
+          exit 1
+
+  terraform-validation:
+    name: Terraform format and validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+      - name: Check Terraform formatting
+        run: terraform fmt -check -diff -recursive infrastructure/terraform
+      - name: Initialize Terraform modules and providers
+        run: terraform -chdir=infrastructure/terraform init -backend=false -input=false
+      - name: Validate Terraform configuration
+        run: terraform -chdir=infrastructure/terraform validate

@@ -1,0 +1,24 @@
+backend:
+  replicaCount: 1
+  autoscaling:
+    enabled: false
+  env:
+    CORS_ORIGINS: "http://localhost:5173"
+    MODEL_ARTIFACTS_DIR: /app/model_artifacts
+    DEMO_MODE: "true"
+
+frontend:
+  replicaCount: 1
+
+dbWriter:
+  enabled: true
+  replicaCount: 1
+
+ingress:
+  enabled: false
+
+modelArtifacts:
+  enabled: false
+
+config:
+  KAFKA_BOOTSTRAP_SERVERS: "kafka:29092"

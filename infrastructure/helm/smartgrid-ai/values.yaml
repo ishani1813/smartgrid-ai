@@ -1,0 +1,106 @@
+environment: development
+nameOverride: ""
+fullnameOverride: ""
+
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: smartgrid-backend
+  annotations: {}
+
+backend:
+  replicaCount: 2
+  image:
+    repository: smartgrid-backend
+    tag: latest
+    pullPolicy: IfNotPresent
+  service:
+    port: 80
+    targetPort: 8000
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  env:
+    CORS_ORIGINS: "https://app.smartgrid.example.com"
+    MODEL_ARTIFACTS_DIR: /app/model_artifacts
+    DEMO_MODE: "false"
+    MODEL_ARTIFACTS_S3_BUCKET: ""
+    MODEL_ARTIFACTS_S3_PREFIX: smartgrid/model-artifacts
+  secretName: smartgrid-secrets
+  configMapName: ""
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
+
+frontend:
+  replicaCount: 2
+  image:
+    repository: smartgrid-frontend
+    tag: latest
+    pullPolicy: IfNotPresent
+  service:
+    port: 80
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+
+dbWriter:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: smartgrid-kafka-consumer
+    tag: latest
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  secretName: smartgrid-secrets
+
+config:
+  KAFKA_BOOTSTRAP_SERVERS: "your-msk-bootstrap:9096"
+  KAFKA_SECURITY_PROTOCOL: "SASL_SSL"
+  KAFKA_SASL_MECHANISM: "SCRAM-SHA-512"
+  # SASL credentials are read from smartgrid-secrets, never from this ConfigMap.
+  # Mount a CA certificate separately and set KAFKA_SSL_CA_LOCATION when required.
+
+modelArtifacts:
+  enabled: false
+  existingClaim: ""
+  storageClassName: efs-sc
+  accessMode: ReadWriteMany
+  size: 10Gi
+
+ingress:
+  enabled: true
+  className: alb
+  host: app.smartgrid.example.com
+  scheme: internet-facing
+  targetType: ip
+  certificateArn: ""
+  groupName: smartgrid-ai
+
+# Optional External Secrets Operator integration. The referenced Secret Manager
+# object must be a JSON object with DATABASE_URL and any optional runtime keys.
+externalSecrets:
+  enabled: false
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: aws-secrets-manager
+  remoteKey: smartgrid-ai-dev/runtime
+  targetSecretName: smartgrid-secrets

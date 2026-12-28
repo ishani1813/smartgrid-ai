@@ -1,0 +1,121 @@
+name: Deploy SmartGrid AI to private EKS
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Full 40-character commit SHA published to all application ECR repositories"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: smartgrid-eks-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy Helm release
+    # This runner must be self-hosted inside the VPC or connected through an
+    # approved private network path to the EKS private Kubernetes API.
+    runs-on: [self-hosted, linux, x64, smartgrid-vpc]
+    environment: production
+    timeout-minutes: 20
+
+    steps:
+      - name: Validate release image tag
+        shell: bash
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          if [[ ! "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::image_tag must be a full 40-character lowercase commit SHA."
+            exit 1
+          fi
+
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials with OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Install deployment tools
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: v${{ vars.KUBECTL_VERSION }}
+
+      - name: Configure private EKS access
+        shell: bash
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+        run: |
+          set -euo pipefail
+          : "${AWS_REGION:?Set AWS_REGION in the production environment}"
+          : "${EKS_CLUSTER_NAME:?Set EKS_CLUSTER_NAME in the production environment}"
+          aws eks update-kubeconfig --region "$AWS_REGION" --name "$EKS_CLUSTER_NAME"
+          kubectl cluster-info
+
+      - name: Deploy application chart
+        shell: bash
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          KAFKA_BOOTSTRAP_SERVERS: ${{ vars.KAFKA_BOOTSTRAP_SERVERS }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          BACKEND_IRSA_ROLE_ARN: ${{ vars.BACKEND_IRSA_ROLE_ARN }}
+          MODEL_ARTIFACTS_BUCKET: ${{ vars.MODEL_ARTIFACTS_BUCKET }}
+          APP_HOST: ${{ vars.APP_HOST }}
+          ACM_CERTIFICATE_ARN: ${{ vars.ACM_CERTIFICATE_ARN }}
+        run: |
+          set -euo pipefail
+          : "${AWS_REGION:?Set AWS_REGION in the production environment}"
+          : "${KAFKA_BOOTSTRAP_SERVERS:?Set KAFKA_BOOTSTRAP_SERVERS to the Terraform MSK SASL/SCRAM bootstrap output}"
+          : "${BACKEND_IRSA_ROLE_ARN:?Set BACKEND_IRSA_ROLE_ARN in the production environment}"
+          : "${MODEL_ARTIFACTS_BUCKET:?Set MODEL_ARTIFACTS_BUCKET in the production environment}"
+          : "${APP_HOST:?Set APP_HOST in the production environment}"
+          : "${ACM_CERTIFICATE_ARN:?Set ACM_CERTIFICATE_ARN in the production environment}"
+
+          ECR_BASE="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_REGION.amazonaws.com"
+
+          # The production chart creates an ExternalSecret; its operator and
+          # ClusterSecretStore must be healthy before application pods start.
+          kubectl wait --for=condition=Established crd/externalsecrets.external-secrets.io --timeout=120s
+          kubectl wait --for=condition=Ready clustersecretstore/aws-secrets-manager --timeout=120s
+
+          helm upgrade --install smartgrid ./infrastructure/helm/smartgrid-ai \
+            --namespace smartgrid \
+            --values infrastructure/helm/smartgrid-ai/values-prod.yaml \
+            --set backend.image.repository="$ECR_BASE/smartgrid-backend" \
+            --set frontend.image.repository="$ECR_BASE/smartgrid-frontend" \
+            --set dbWriter.image.repository="$ECR_BASE/smartgrid-kafka-consumer" \
+            --set backend.image.tag="$IMAGE_TAG" \
+            --set frontend.image.tag="$IMAGE_TAG" \
+            --set dbWriter.image.tag="$IMAGE_TAG" \
+            --set backend.env.MODEL_ARTIFACTS_S3_BUCKET="$MODEL_ARTIFACTS_BUCKET" \
+            --set-string config.KAFKA_BOOTSTRAP_SERVERS="${KAFKA_BOOTSTRAP_SERVERS//,/\\,}" \
+            --set backend.env.CORS_ORIGINS="https://$APP_HOST" \
+            --set ingress.host="$APP_HOST" \
+            --set ingress.certificateArn="$ACM_CERTIFICATE_ARN" \
+            --set-string 'serviceAccount.annotations.eks\.amazonaws\.com/role-arn='"$BACKEND_IRSA_ROLE_ARN" \
+            --timeout 10m
+
+          kubectl -n smartgrid wait --for=condition=Ready externalsecret/smartgrid-secrets --timeout=5m
+
+      - name: Verify rollout
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl -n smartgrid rollout status deployment/smartgrid-smartgrid-ai-backend --timeout=5m
+          kubectl -n smartgrid rollout status deployment/smartgrid-smartgrid-ai-frontend --timeout=5m
+          kubectl -n smartgrid rollout status deployment/smartgrid-smartgrid-ai-db-writer --timeout=5m

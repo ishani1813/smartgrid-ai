@@ -9,64 +9,106 @@ import {
   Legend,
 } from "recharts";
 
-function formatTime(ts) {
-  return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function formatTime(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Time unavailable"
+    : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-export default function LoadChart({ timeseries, forecast }) {
-  const liveSeries = (timeseries || []).map((point) => ({
-    ts: point.minute,
-    live_kwh: point.total_kwh,
-  }));
+function toFiniteNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
 
-  const forecastSeries = (forecast?.points || []).map((p) => ({
-    ts: p.forecast_ts,
-    forecast_mw: p.predicted_mw,
-  }));
+export default function LoadChart({ timeseries = [], forecast }) {
+  const liveSeries = (Array.isArray(timeseries) ? timeseries : [])
+    .map((point) => ({
+      ts: point?.minute,
+      live_kwh: toFiniteNumber(point?.total_kwh),
+    }))
+    .filter((point) => point.live_kwh !== null && !Number.isNaN(new Date(point.ts).getTime()));
+
+  const forecastSeries = (Array.isArray(forecast?.points) ? forecast.points : [])
+    .map((point) => ({
+      ts: point?.forecast_ts,
+      forecast_mw: toFiniteNumber(point?.predicted_mw),
+    }))
+    .filter((point) => point.forecast_mw !== null && !Number.isNaN(new Date(point.ts).getTime()));
 
   const combined = [...liveSeries, ...forecastSeries].sort(
     (a, b) => new Date(a.ts) - new Date(b.ts)
   );
 
+  if (combined.length === 0) {
+    return <div className="empty-state">Waiting for consumption readings and forecast data.</div>;
+  }
+
   return (
     <ResponsiveContainer width="100%" height="100%">
-      <ComposedChart data={combined} margin={{ top: 4, right: 8, left: -12, bottom: 0 }}>
-        <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" />
+      <ComposedChart data={combined} margin={{ top: 8, right: 10, left: -12, bottom: 0 }}>
+        <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
         <XAxis
           dataKey="ts"
           tickFormatter={formatTime}
-          stroke="var(--text-dim)"
-          tick={{ fontSize: 10, fontFamily: "var(--font-display)" }}
+          stroke="var(--subtle)"
+          tick={{ fontSize: 10 }}
+          tickLine={false}
+          axisLine={{ stroke: "var(--border)" }}
+          minTickGap={28}
         />
-        <YAxis stroke="var(--text-dim)" tick={{ fontSize: 10, fontFamily: "var(--font-display)" }} />
+        <YAxis
+          yAxisId="live"
+          stroke="var(--green)"
+          tick={{ fontSize: 10 }}
+          tickLine={false}
+          axisLine={false}
+          width={48}
+          label={{ value: "kWh/min", angle: -90, position: "insideLeft", fontSize: 9, fill: "var(--muted)" }}
+        />
+        <YAxis
+          yAxisId="forecast"
+          orientation="right"
+          stroke="var(--blue)"
+          tick={{ fontSize: 10 }}
+          tickLine={false}
+          axisLine={false}
+          width={42}
+          label={{ value: "MW", angle: 90, position: "insideRight", fontSize: 9, fill: "var(--muted)" }}
+        />
         <Tooltip
           labelFormatter={formatTime}
           contentStyle={{
-            background: "var(--bg-panel-raised)",
-            border: "1px solid var(--line)",
-            fontSize: 12,
-            fontFamily: "var(--font-body)",
+            background: "var(--surface)",
+            border: "1px solid var(--border)",
+            borderRadius: 8,
+            boxShadow: "var(--shadow)",
+            fontSize: 11,
           }}
         />
-        <Legend wrapperStyle={{ fontSize: 11, fontFamily: "var(--font-display)" }} />
+        <Legend wrapperStyle={{ fontSize: 10, paddingTop: 8 }} />
         <Line
+          yAxisId="live"
           type="monotone"
           dataKey="live_kwh"
-          name="Live (kWh/min, all meters)"
-          stroke="var(--status-nominal)"
+          name="Live consumption (kWh/min)"
+          stroke="var(--green)"
           dot={false}
           strokeWidth={2}
           connectNulls
+          activeDot={{ r: 4 }}
         />
         <Line
+          yAxisId="forecast"
           type="monotone"
           dataKey="forecast_mw"
-          name={`Forecast (MW, ${forecast?.model_status || "…"})`}
-          stroke="var(--forecast-blue)"
-          strokeDasharray="4 3"
+          name={`Demand forecast (MW · ${forecast?.model_status || "pending"})`}
+          stroke="var(--blue)"
+          strokeDasharray="5 4"
           dot={false}
           strokeWidth={2}
           connectNulls
+          activeDot={{ r: 4 }}
         />
       </ComposedChart>
     </ResponsiveContainer>

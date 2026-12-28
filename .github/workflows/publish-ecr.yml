@@ -1,0 +1,65 @@
+name: Publish images to Amazon ECR
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-ecr-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and publish ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: backend
+            repository: smartgrid-backend
+            context: .
+            dockerfile: backend/Dockerfile
+          - image: frontend
+            repository: smartgrid-frontend
+            context: .
+            dockerfile: frontend/Dockerfile
+          - image: kafka-consumer
+            repository: smartgrid-kafka-consumer
+            context: ./kafka/consumers
+            dockerfile: Dockerfile
+          - image: kafka-producer
+            repository: smartgrid-kafka-producer
+            context: ./kafka/producers
+            dockerfile: Dockerfile
+
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials with OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push immutable commit image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: ${{ steps.login-ecr.outputs.registry }}/${{ matrix.repository }}:${{ github.sha }}
+          provenance: false

@@ -24,3 +24,16 @@ ml/forecasting/artifacts/*.meta.json
 # Airflow local run
 airflow/logs/
 airflow/airflow.db
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+*.tfplan
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
