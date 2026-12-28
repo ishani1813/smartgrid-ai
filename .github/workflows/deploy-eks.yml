@@ -102,7 +102,7 @@ jobs:
             --set backend.env.CORS_ORIGINS="https://$APP_HOST" \
             --set ingress.host="$APP_HOST" \
             --set ingress.certificateArn="$ACM_CERTIFICATE_ARN" \
-            --set-string 'serviceAccount.annotations.eks\\.amazonaws\\.com/role-arn='"$BACKEND_IRSA_ROLE_ARN" \
+            --set-string 'serviceAccount.annotations.eks\.amazonaws\.com/role-arn='"$BACKEND_IRSA_ROLE_ARN" \
             --wait --timeout 10m
 
       - name: Verify rollout
