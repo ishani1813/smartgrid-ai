@@ -6,8 +6,6 @@ import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -73,7 +71,7 @@ def test_db_writer_drains_pending_batch_on_sigterm(monkeypatch):
     monkeypatch.setattr(worker, "connect_db", lambda: conn)
     monkeypatch.setattr(worker, "build_consumer", lambda: consumer)
     monkeypatch.setattr(worker, "persist_batch", fake_persist)
-    monkeypatch.setattr(worker.time, "monotonic", lambda: 0.0)
+    monkeypatch.setattr(worker, "BATCH_FLUSH_SECONDS", 99999)
 
     worker.main()
 
