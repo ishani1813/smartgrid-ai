@@ -156,7 +156,7 @@ externalSecrets:
   secretStoreRef:
     kind: ClusterSecretStore
     name: aws-secrets-manager
-  remoteKey: smartgrid/production/runtime
+  remoteKey: smartgrid-ai-prod/runtime
   targetSecretName: smartgrid-secrets
 ```
 
