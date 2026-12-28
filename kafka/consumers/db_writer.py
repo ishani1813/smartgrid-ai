@@ -7,7 +7,9 @@ providing at-least-once delivery across consumer/database failures.
 """
 import json
 import os
+import signal
 import time
+from threading import Event
 from collections import defaultdict, deque
 from datetime import datetime
 
@@ -156,18 +158,29 @@ def persist_batch(conn, consumer, reading_batch, alert_batch) -> None:
 
 
 def main() -> None:
-    conn = connect_db()
-    consumer = build_consumer()
+    stop_event = Event()
 
-    history_by_meter: dict[str, deque] = defaultdict(lambda: deque(maxlen=ROLLING_WINDOW))
-    reading_batch = []
-    alert_batch = []
-    last_flush = time.monotonic()
+    def request_shutdown(signum, _frame) -> None:
+        print(f"[db-writer] received signal {signum}; draining pending records")
+        stop_event.set()
 
-    print(f"[db-writer] consuming '{TOPIC}' and writing transactionally to Postgres")
+    signal.signal(signal.SIGTERM, request_shutdown)
+    signal.signal(signal.SIGINT, request_shutdown)
 
+    conn = None
+    consumer = None
     try:
-        while True:
+        conn = connect_db()
+        consumer = build_consumer()
+
+        history_by_meter: dict[str, deque] = defaultdict(lambda: deque(maxlen=ROLLING_WINDOW))
+        reading_batch = []
+        alert_batch = []
+        last_flush = time.monotonic()
+
+        print(f"[db-writer] consuming '{TOPIC}' and writing transactionally to Postgres")
+
+        while not stop_event.is_set():
             records = consumer.poll(timeout_ms=500, max_records=BATCH_SIZE)
             for partition_records in records.values():
                 for message in partition_records:
@@ -213,9 +226,15 @@ def main() -> None:
             ):
                 persist_batch(conn, consumer, reading_batch, alert_batch)
                 last_flush = now
+
+        if reading_batch:
+            persist_batch(conn, consumer, reading_batch, alert_batch)
+        print("[db-writer] shutdown complete")
     finally:
-        consumer.close()
-        conn.close()
+        if consumer is not None:
+            consumer.close()
+        if conn is not None:
+            conn.close()
 
 
 if __name__ == "__main__":
