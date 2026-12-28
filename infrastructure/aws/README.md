@@ -158,6 +158,8 @@ required reviewers if appropriate. Add these environment variables:
 
 - `AWS_REGION`: AWS region containing the cluster and ECR repositories.
 - `EKS_CLUSTER_NAME`: exact EKS cluster name.
+- `KAFKA_BOOTSTRAP_SERVERS`: exact value of Terraform output `msk_bootstrap_brokers_sasl_scram` (SASL/SCRAM over TLS).
+- `KUBECTL_VERSION`: kubectl version compatible with the EKS cluster minor version (for example, `1.37.0` for a 1.37 cluster).
 - `BACKEND_IRSA_ROLE_ARN`: role ARN for the backend ServiceAccount.
 - `MODEL_ARTIFACTS_BUCKET`: model-artifact S3 bucket name.
 - `APP_HOST`: public application DNS hostname.
@@ -182,7 +184,8 @@ separate and is used by the running application, not by the deploy job.
    and rollout results.
 
 The workflow runs `aws eks update-kubeconfig`, checks cluster connectivity,
-deploys the production Helm values with immutable image tags, and waits for
+passes the MSK SASL/SCRAM bootstrap brokers into the Helm ConfigMap, deploys
+the production Helm values with immutable image tags, and waits for
 the backend, frontend, and db-writer Deployments to roll out. It will fail
 until the runner, GitHub environment, IAM/OIDC trust, cluster access, and
 application prerequisites have been configured.
