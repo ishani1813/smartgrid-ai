@@ -42,6 +42,7 @@ services:
 
   # ---------- Kafka producer: simulated smart meters ----------
   meter-simulator:
+    stop_grace_period: 15s
     build:
       context: ./kafka/producers
     depends_on:
@@ -55,6 +56,7 @@ services:
 
   # ---------- Kafka consumer: writes readings to Postgres + flags anomalies ----------
   db-writer:
+    stop_grace_period: 45s
     build:
       context: ./kafka/consumers
     depends_on:
