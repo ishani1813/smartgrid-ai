@@ -7,6 +7,11 @@ A full-stack smart-grid monitoring and forecasting application. The system inges
 
 The repository includes a local development stack and deployment assets for containerized and Kubernetes-based environments. AWS infrastructure is described and partially provisioned as Terraform code; it has **not** been deployed to an AWS account.
 
+## Application preview
+
+![SmartGrid AI application demo](docs/screenshots/demo.gif)
+
+
 ## Overview
 
 The local data path is:
