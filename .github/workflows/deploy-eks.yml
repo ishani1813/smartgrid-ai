@@ -53,7 +53,7 @@ jobs:
       - name: Install kubectl
         uses: azure/setup-kubectl@v4
         with:
-          version: v1.30.0
+          version: v${{ vars.KUBECTL_VERSION }}
 
       - name: Configure private EKS access
         shell: bash
