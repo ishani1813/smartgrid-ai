@@ -198,9 +198,11 @@ subject and STS audience:
 The deployment role's AWS permissions should be limited to
 `eks:DescribeCluster` on the target cluster. The workflow obtains Kubernetes
 authorization separately: create an EKS access entry for this role.
-Grant namespace-scoped permissions in `smartgrid` to manage the Helm release
-resources and read Deployment rollout and ExternalSecret status. Also grant
-read-only cluster-scoped access to the ExternalSecret CRD and
+Provision the `smartgrid` namespace in advance through the cluster
+administrator; the deployment workflow deliberately does not create
+namespaces. Grant namespace-scoped permissions in `smartgrid` to manage the
+Helm release resources and read Deployment rollout and ExternalSecret status.
+Also grant read-only cluster-scoped access to the ExternalSecret CRD and
 ClusterSecretStore, because the workflow checks those prerequisites before
 deployment. Do not grant cluster-admin unless a separately reviewed
 requirement genuinely needs it. ECR image-pull permissions belong to the EKS
