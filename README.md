@@ -174,6 +174,8 @@ Deployment assets are organized under `infrastructure/`:
 | `infrastructure/terraform/` | Terraform AWS foundation for networking, EKS, ECR, and S3 model artifacts |
 | `infrastructure/aws/` | AWS architecture and operational notes |
 
+Start with the [system architecture](docs/architecture.md) for the local data flow, AWS deployment target, identity boundaries, and release process.
+
 Read the relevant deployment guide before applying resources:
 
 - [Kubernetes deployment](infrastructure/kubernetes/README.md)
