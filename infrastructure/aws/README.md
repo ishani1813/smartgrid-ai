@@ -190,6 +190,15 @@ the backend, frontend, and db-writer Deployments to roll out. It will fail
 until the runner, GitHub environment, IAM/OIDC trust, cluster access, and
 application prerequisites have been configured.
 
+Before running it, install the AWS Load Balancer Controller and External
+Secrets Operator, create the `aws-secrets-manager` ClusterSecretStore, and
+confirm that the store is Ready. The workflow checks the External Secrets CRD
+and ClusterSecretStore before installing the chart, then waits for the
+`smartgrid-secrets` ExternalSecret to become Ready before checking application
+rollouts. The production Secrets Manager object must contain the keys expected
+by the backend and Kafka consumer. The deployment role also needs Kubernetes
+RBAC/EKS access for the ExternalSecret and application resources in `smartgrid`.
+
 This is deployment automation only. It does not create the EKS cluster,
 runner host, ECR repositories, IAM roles, DNS records, ACM certificate,
 AWS Load Balancer Controller, External Secrets Operator, or runtime secrets.
