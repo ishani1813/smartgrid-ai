@@ -20,6 +20,11 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
         app.kubernetes.io/component: db-writer
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
       containers:
         - name: db-writer
           image: "{{ .Values.dbWriter.image.repository }}:{{ .Values.dbWriter.image.tag }}"
