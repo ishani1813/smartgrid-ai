@@ -19,7 +19,7 @@ MWAA, the External Secrets Operator installation and ClusterSecretStore, AWS Loa
 
 ## Prerequisites
 
-- Terraform 1.6+.
+- Terraform 1.10+ (S3 native state locking via `use_lockfile`).
 - AWS CLI configured with an identity permitted to create VPC, EKS, EC2,
   IAM, ECR, S3, and related resources.
 - AWS account quota for EKS and the selected EC2 instance type.
@@ -29,7 +29,9 @@ MWAA, the External Secrets Operator installation and ClusterSecretStore, AWS Loa
 ```bash
 cd infrastructure/terraform
 cp terraform.tfvars.example terraform.tfvars
-terraform init
+cp backend.hcl.example backend.hcl
+# Edit backend.hcl with your unique, pre-created state bucket name.
+terraform init -backend-config=backend.hcl
 terraform fmt -recursive
 terraform validate
 terraform plan
@@ -45,12 +47,21 @@ runner). If you temporarily enable public endpoint access, restrict
 `cluster_endpoint_public_access_cidrs` to your trusted public IP range; do
 not use `0.0.0.0/0`.
 
-## State
+## Remote Terraform state and locking
 
-The example uses Terraform's local state for a first review only. For team
-or production use, configure a dedicated encrypted S3 state bucket and
-locking before the first apply. Do not commit `terraform.tfstate`,
-`.terraform/`, or real `terraform.tfvars` files.
+This root uses the S3 backend with native state locking. Before the first
+`terraform init`, create a dedicated S3 bucket in the deployment region. Enable
+bucket versioning, default server-side encryption, and all S3 Block Public
+Access settings. Restrict bucket access to the Terraform operators and deny
+requests that do not use TLS. The bucket is a separate bootstrap resource and
+is not created by this Terraform root.
+
+Copy `backend.hcl.example` to `backend.hcl`, set its bucket to the exact
+pre-created bucket name, and initialize with `terraform init
+-backend-config=backend.hcl`. The backend uses `use_lockfile = true`; no
+DynamoDB lock table is required. Keep `backend.hcl`, `terraform.tfvars`, state
+files, and `.terraform/` out of Git. Retain bucket version history so state
+can be recovered. Do not use local state for a shared or production deployment.
 
 ## Publish application images to ECR
 
