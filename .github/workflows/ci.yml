@@ -161,7 +161,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: 1.9.8
+          terraform_version: 1.10.5
       - name: Check Terraform formatting
         run: terraform fmt -check -diff -recursive infrastructure/terraform
       - name: Initialize Terraform modules and providers
