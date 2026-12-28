@@ -125,3 +125,69 @@ the Terraform role, applies the ClusterSecretStore manifest, and waits for
 Ready. The store is limited to namespace `smartgrid`. The application chart
 uses `externalSecrets.remoteKey=<name_prefix>-<environment>/runtime`.
 
+
+
+## Private EKS deployment from GitHub Actions
+
+The repository includes a manually triggered workflow at
+`.github/workflows/deploy-eks.yml`. It deploys the production Helm release
+only when an operator explicitly starts it and supplies the full 40-character
+commit SHA used by the ECR publishing workflow. It does not provision AWS
+resources or create a runner.
+
+### Network requirement
+
+The EKS Kubernetes API endpoint is private. The deployment job therefore
+targets a self-hosted GitHub Actions runner labelled
+`smartgrid-vpc`, installed on an approved host inside the cluster VPC or
+connected to it through an approved private network path. A standard
+GitHub-hosted runner cannot reach this private endpoint. Do not make the EKS
+API public as a workaround.
+
+Install and register the runner using GitHub's official self-hosted runner
+instructions. Apply the labels `linux`, `x64`, and `smartgrid-vpc`.
+Keep the runner patched, restrict who can run workflows on it, and do not
+use it for untrusted pull-request jobs. The runner's security group and
+network ACLs must permit the required HTTPS access to the EKS API and AWS
+services. Ensure it can reach ECR and the cluster nodes can pull the images.
+
+### GitHub environment configuration
+
+Create a GitHub Actions environment named `production` and configure
+required reviewers if appropriate. Add these environment variables:
+
+- `AWS_REGION`: AWS region containing the cluster and ECR repositories.
+- `EKS_CLUSTER_NAME`: exact EKS cluster name.
+- `BACKEND_IRSA_ROLE_ARN`: role ARN for the backend ServiceAccount.
+- `MODEL_ARTIFACTS_BUCKET`: model-artifact S3 bucket name.
+- `APP_HOST`: public application DNS hostname.
+- `ACM_CERTIFICATE_ARN`: ACM certificate ARN in the ALB's region.
+
+Add `AWS_ROLE_TO_ASSUME` as an environment secret. This is the IAM role
+assumed by GitHub Actions through OIDC; configure its trust policy to limit
+the GitHub OIDC subject to this repository and the `production` environment.
+Grant only the ECR read permissions needed by the workflow's identity,
+EKS cluster describe access, and the Kubernetes authorization required for
+the target namespace and Helm-managed resources. The backend IRSA role is
+separate and is used by the running application, not by the deploy job.
+
+### Release procedure
+
+1. Configure the ECR publishing OIDC role and push a version tag to publish
+   the four application images.
+2. Confirm the ECR publish workflow completed successfully.
+3. In Actions, run **Deploy SmartGrid AI to private EKS** manually.
+4. Supply the full 40-character commit SHA that was published to ECR.
+5. Review the production environment approval, then inspect the deployment
+   and rollout results.
+
+The workflow runs `aws eks update-kubeconfig`, checks cluster connectivity,
+deploys the production Helm values with immutable image tags, and waits for
+the backend, frontend, and db-writer Deployments to roll out. It will fail
+until the runner, GitHub environment, IAM/OIDC trust, cluster access, and
+application prerequisites have been configured.
+
+This is deployment automation only. It does not create the EKS cluster,
+runner host, ECR repositories, IAM roles, DNS records, ACM certificate,
+AWS Load Balancer Controller, External Secrets Operator, or runtime secrets.
+No AWS resources are created by committing this workflow.
