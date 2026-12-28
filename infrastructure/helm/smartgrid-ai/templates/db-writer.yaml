@@ -20,7 +20,6 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
         app.kubernetes.io/component: db-writer
     spec:
-      serviceAccountName: {{ default (include "smartgrid-ai.fullname" .) .Values.serviceAccount.name }}
       containers:
         - name: db-writer
           image: "{{ .Values.dbWriter.image.repository }}:{{ .Values.dbWriter.image.tag }}"
