@@ -107,3 +107,21 @@ Terraform configuration does not create AWS resources until an operator runs `te
 - [Kubernetes deployment](../kubernetes/README.md)
 - [Helm chart](../helm/smartgrid-ai/README.md)
 - [Power BI integration specification](../../powerbi/dashboards/README.md)
+
+## External Secrets Operator
+
+Terraform creates an IRSA role limited to reading the application's runtime
+Secrets Manager object. After the cluster is applied and reachable, install
+the pinned External Secrets Operator chart and the ClusterSecretStore:
+
+```bash
+export AWS_REGION="$(terraform -chdir=infrastructure/terraform output -raw aws_region)"
+export EXTERNAL_SECRETS_ROLE_ARN="$(terraform -chdir=infrastructure/terraform output -raw external_secrets_role_arn)"
+bash infrastructure/aws/install-external-secrets.sh
+```
+
+The script installs chart 2.14.0, annotates the operator ServiceAccount with
+the Terraform role, applies the ClusterSecretStore manifest, and waits for
+Ready. The store is limited to namespace `smartgrid`. The application chart
+uses `externalSecrets.remoteKey=<name_prefix>-<environment>/runtime`.
+
