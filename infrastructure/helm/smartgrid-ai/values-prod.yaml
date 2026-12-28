@@ -42,3 +42,12 @@ ingress:
 
 modelArtifacts:
   enabled: false
+
+externalSecrets:
+  enabled: true
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: aws-secrets-manager
+  remoteKey: smartgrid-ai-prod/runtime
+  targetSecretName: smartgrid-secrets
