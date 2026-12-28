@@ -76,3 +76,8 @@ output "external_secrets_role_arn" {
   value       = aws_iam_role.external_secrets.arn
   description = "Annotate the External Secrets Operator ServiceAccount with this IAM role ARN."
 }
+
+output "load_balancer_controller_role_arn" {
+  value       = aws_iam_role.load_balancer_controller.arn
+  description = "Annotate the aws-load-balancer-controller ServiceAccount with this IRSA role ARN."
+}
