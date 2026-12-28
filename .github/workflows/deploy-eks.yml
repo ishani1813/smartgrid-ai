@@ -108,7 +108,9 @@ jobs:
             --set ingress.host="$APP_HOST" \
             --set ingress.certificateArn="$ACM_CERTIFICATE_ARN" \
             --set-string 'serviceAccount.annotations.eks\.amazonaws\.com/role-arn='"$BACKEND_IRSA_ROLE_ARN" \
-            --wait --timeout 10m
+            --timeout 10m
+
+          kubectl -n smartgrid wait --for=condition=Ready externalsecret/smartgrid-secrets --timeout=5m
 
       - name: Verify rollout
         shell: bash
